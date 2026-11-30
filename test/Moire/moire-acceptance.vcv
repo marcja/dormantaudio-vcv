@@ -1,0 +1,473 @@
+{
+ "version": "2.6.6",
+ "zoom": 1.0,
+ "gridOffset": [
+  0,
+  0
+ ],
+ "modules": [
+  {
+   "id": 1,
+   "plugin": "Fundamental",
+   "model": "LFO",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 2,
+     "value": 3.0
+    }
+   ],
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "id": 2,
+   "plugin": "AudibleInstruments",
+   "model": "Branches",
+   "version": "2.0.0",
+   "params": [
+    {
+     "id": 0,
+     "value": 0.6
+    }
+   ],
+   "pos": [
+    10,
+    0
+   ]
+  },
+  {
+   "id": 3,
+   "plugin": "DormantAudio",
+   "model": "Moire",
+   "version": "2.0.0",
+   "params": [],
+   "pos": [
+    17,
+    0
+   ]
+  },
+  {
+   "id": 4,
+   "plugin": "Fundamental",
+   "model": "VCO",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 2,
+     "value": 0.0
+    }
+   ],
+   "pos": [
+    22,
+    0
+   ]
+  },
+  {
+   "id": 5,
+   "plugin": "Fundamental",
+   "model": "VCO",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 2,
+     "value": 7.0
+    }
+   ],
+   "pos": [
+    32,
+    0
+   ]
+  },
+  {
+   "id": 6,
+   "plugin": "Fundamental",
+   "model": "ADSR",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 0,
+     "value": 0.0
+    },
+    {
+     "id": 1,
+     "value": 0.35
+    },
+    {
+     "id": 2,
+     "value": 0.0
+    },
+    {
+     "id": 3,
+     "value": 0.3
+    }
+   ],
+   "pos": [
+    42,
+    0
+   ]
+  },
+  {
+   "id": 7,
+   "plugin": "Fundamental",
+   "model": "ADSR",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 0,
+     "value": 0.0
+    },
+    {
+     "id": 1,
+     "value": 0.35
+    },
+    {
+     "id": 2,
+     "value": 0.0
+    },
+    {
+     "id": 3,
+     "value": 0.3
+    }
+   ],
+   "pos": [
+    52,
+    0
+   ]
+  },
+  {
+   "id": 8,
+   "plugin": "Fundamental",
+   "model": "VCA",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    62,
+    0
+   ]
+  },
+  {
+   "id": 9,
+   "plugin": "Fundamental",
+   "model": "VCMixer",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    68,
+    0
+   ]
+  },
+  {
+   "id": 10,
+   "plugin": "Core",
+   "model": "AudioInterface2",
+   "version": "2.6.6",
+   "params": [],
+   "pos": [
+    78,
+    0
+   ]
+  },
+  {
+   "id": 11,
+   "plugin": "Fundamental",
+   "model": "Scope",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    84,
+    0
+   ]
+  },
+  {
+   "id": 12,
+   "plugin": "Fundamental",
+   "model": "SEQ3",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 4,
+     "value": 8.0
+    },
+    {
+     "id": 5,
+     "value": 5.0
+    },
+    {
+     "id": 6,
+     "value": 0.3
+    },
+    {
+     "id": 7,
+     "value": 7.0
+    },
+    {
+     "id": 8,
+     "value": 3.0
+    },
+    {
+     "id": 9,
+     "value": 0.3
+    },
+    {
+     "id": 10,
+     "value": 9.0
+    },
+    {
+     "id": 11,
+     "value": 6.0
+    }
+   ],
+   "pos": [
+    0,
+    1
+   ],
+   "data": {
+    "running": true,
+    "gates": [
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     0,
+     1
+    ],
+    "clockPassthrough": true
+   }
+  },
+  {
+   "id": 13,
+   "plugin": "Fundamental",
+   "model": "VCA",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    23,
+    1
+   ]
+  },
+  {
+   "id": 14,
+   "plugin": "DormantAudio",
+   "model": "Moire",
+   "version": "2.0.0",
+   "params": [],
+   "pos": [
+    29,
+    1
+   ]
+  },
+  {
+   "id": 15,
+   "plugin": "Fundamental",
+   "model": "Scope",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    34,
+    1
+   ]
+  },
+  {
+   "id": 16,
+   "plugin": "Fundamental",
+   "model": "Scope",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    48,
+    1
+   ]
+  }
+ ],
+ "cables": [
+  {
+   "id": 1,
+   "outputModuleId": 1,
+   "outputId": 3,
+   "inputModuleId": 2,
+   "inputId": 0,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 2,
+   "outputModuleId": 2,
+   "outputId": 0,
+   "inputModuleId": 3,
+   "inputId": 0,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 3,
+   "outputModuleId": 3,
+   "outputId": 0,
+   "inputModuleId": 6,
+   "inputId": 4,
+   "color": "#c91847"
+  },
+  {
+   "id": 4,
+   "outputModuleId": 3,
+   "outputId": 1,
+   "inputModuleId": 7,
+   "inputId": 4,
+   "color": "#0986ad"
+  },
+  {
+   "id": 5,
+   "outputModuleId": 4,
+   "outputId": 2,
+   "inputModuleId": 8,
+   "inputId": 2,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 6,
+   "outputModuleId": 5,
+   "outputId": 3,
+   "inputModuleId": 8,
+   "inputId": 5,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 7,
+   "outputModuleId": 6,
+   "outputId": 0,
+   "inputModuleId": 8,
+   "inputId": 1,
+   "color": "#c91847"
+  },
+  {
+   "id": 8,
+   "outputModuleId": 7,
+   "outputId": 0,
+   "inputModuleId": 8,
+   "inputId": 4,
+   "color": "#0986ad"
+  },
+  {
+   "id": 9,
+   "outputModuleId": 8,
+   "outputId": 0,
+   "inputModuleId": 9,
+   "inputId": 1,
+   "color": "#b74bb2"
+  },
+  {
+   "id": 10,
+   "outputModuleId": 8,
+   "outputId": 1,
+   "inputModuleId": 9,
+   "inputId": 2,
+   "color": "#b74bb2"
+  },
+  {
+   "id": 11,
+   "outputModuleId": 9,
+   "outputId": 0,
+   "inputModuleId": 10,
+   "inputId": 0,
+   "color": "#b74bb2"
+  },
+  {
+   "id": 12,
+   "outputModuleId": 9,
+   "outputId": 0,
+   "inputModuleId": 10,
+   "inputId": 1,
+   "color": "#b74bb2"
+  },
+  {
+   "id": 13,
+   "outputModuleId": 3,
+   "outputId": 0,
+   "inputModuleId": 11,
+   "inputId": 0,
+   "color": "#c91847"
+  },
+  {
+   "id": 14,
+   "outputModuleId": 3,
+   "outputId": 1,
+   "inputModuleId": 11,
+   "inputId": 1,
+   "color": "#0986ad"
+  },
+  {
+   "id": 15,
+   "outputModuleId": 1,
+   "outputId": 3,
+   "inputModuleId": 12,
+   "inputId": 1,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 16,
+   "outputModuleId": 12,
+   "outputId": 1,
+   "inputModuleId": 13,
+   "inputId": 2,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 17,
+   "outputModuleId": 12,
+   "outputId": 0,
+   "inputModuleId": 13,
+   "inputId": 1,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 18,
+   "outputModuleId": 13,
+   "outputId": 0,
+   "inputModuleId": 14,
+   "inputId": 0,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 19,
+   "outputModuleId": 1,
+   "outputId": 3,
+   "inputModuleId": 14,
+   "inputId": 1,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 20,
+   "outputModuleId": 14,
+   "outputId": 0,
+   "inputModuleId": 15,
+   "inputId": 0,
+   "color": "#c91847"
+  },
+  {
+   "id": 21,
+   "outputModuleId": 14,
+   "outputId": 1,
+   "inputModuleId": 15,
+   "inputId": 1,
+   "color": "#0986ad"
+  },
+  {
+   "id": 22,
+   "outputModuleId": 13,
+   "outputId": 0,
+   "inputModuleId": 16,
+   "inputId": 0,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 23,
+   "outputModuleId": 14,
+   "outputId": 0,
+   "inputModuleId": 16,
+   "inputId": 1,
+   "color": "#c91847"
+  }
+ ]
+}

@@ -1,0 +1,249 @@
+// Moire engine: pure and Rack-independent (docs/Moire/SPEC.md §3–§7). Checked against the original prototype by test/Moire/golden.txt.
+// No allocation, no Rack includes, safe to call from the audio thread.
+#pragma once
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace moire {
+
+constexpr int MAX_LEN = 16;
+
+enum Algo : uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 };
+
+using Steps = std::array<bool, MAX_LEN>;   // only [0, L) is meaningful
+using Rank = std::array<uint8_t, MAX_LEN>; // rank[k] = step with priority k (k = 0 passes first)
+
+inline float clamp01(float x) { return x < 0.f ? 0.f : x > 1.f ? 1.f : x; }
+inline float wrap01(float x) { return x - std::floor(x); }
+
+// ---- control mapping: knob positions are 0..1, CV in volts, ±5 V = ± full range (§7) ----
+inline int lengthFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
+inline int strideFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
+// Absolute count 0..16, clamped to L, in every algorithm (§3).
+inline int pulsesFrom(float norm, float cv, int L) {
+	int p = (int)std::round(clamp01(norm + cv / 5.f) * MAX_LEN);
+	return p < L ? p : L;
+}
+// Phase is a fraction of a cycle; φ = ⌊f·L⌋. CV wraps (§3, §7).
+inline int phaseFrom(float frac, float cv, int L) { return (int)std::floor(wrap01(frac + cv / 5.f) * L) % L; }
+
+// Fisher–Yates over steps 0..15. `rng()` returns a float in [0, 1).
+template <class Rng>
+Rank newRank(Rng&& rng) {
+	Rank r;
+	for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i;
+	for (int i = MAX_LEN - 1; i > 0; i--) {
+		int j = (int)(rng() * (i + 1));
+		if (j > i) j = i; // guard against rng() == 1.0
+		uint8_t t = r[i]; r[i] = r[j]; r[j] = t;
+	}
+	return r;
+}
+
+// Is r a permutation of 0..15? Used to check a ranking loaded from a patch file.
+inline bool isRank(const Rank& r) {
+	bool seen[MAX_LEN] = {};
+	for (uint8_t v : r) {
+		if (v >= MAX_LEN || seen[v]) return false;
+		seen[v] = true;
+	}
+	return true;
+}
+
+// ---- pattern model (§3) ----
+inline Steps basePattern(Algo algo, int L, int P, const Rank& rank) {
+	Steps out{};
+	if (algo == BURST) {
+		for (int i = 0; i < P && i < L; i++) out[i] = true;
+	} else if (algo == EUCLID) {
+		for (int i = 0; i < L; i++) out[i] = P > 0 && (i * P) % L < P;
+	} else { // RANDOM, nested: the first P ranked steps among 0..L-1
+		int n = 0;
+		for (int k = 0; k < MAX_LEN && n < P; k++)
+			if (rank[k] < L) { out[rank[k]] = true; n++; }
+	}
+	return out;
+}
+
+inline Steps pattern(Algo algo, int L, int P, int phase, const Rank& rank) {
+	Steps b = basePattern(algo, L, P, rank), out{};
+	for (int i = 0; i < L; i++) out[i] = b[((i - phase) % L + L) % L];
+	return out;
+}
+
+inline int gcd(int a, int b) { return b ? gcd(b, a % b) : a; } // gcd(0, L) = L
+
+// Stride with carry: cycle position k visits step (k·n + ⌊k·g/L⌋) mod L, n = N mod L, g = gcd(n, L).
+inline int visit(int k, int stride, int L) {
+	int n = stride % L, g = gcd(n, L);
+	return (k * n + k * g / L) % L;
+}
+
+// ---- stepping and routing (§4–§6) ----
+
+enum OutMode : uint8_t { OUT_AB = 0, OUT_ACC = 1, OUT_BA = 2 }; // panel order is ACC, A/B, B/A (Moire.cpp outFrom)
+
+// Resolved parameters for one moment: knobs + CV already mapped.
+struct Params {
+	Algo algo = EUCLID;
+	int L = 16, P = 8, phase = 0, stride = 1;
+	bool invert = false; // pass/drop sense flipped: OUT = B/A xor INV jack high (§5.2)
+};
+
+// INV high flips A/B <-> B/A; in ACC it flips which subset A gets.
+inline bool invertFor(OutMode out, bool invJackHigh) { return (out == OUT_BA) != invJackHigh; }
+
+struct Gates { bool a, b; };
+// Which outputs carry the GATE voltage. routeA = "this gate goes to A" (invert already applied).
+inline Gates outputs(bool routeA, OutMode out) {
+	return out == OUT_ACC ? Gates{routeA, true} : Gates{routeA, !routeA};
+}
+
+struct Engine {
+	Rank rank = []{ Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }();
+	int k = -1;              // cycle position; -1 = no step played yet
+	int step = -1;           // physical step played at k
+	bool resetArmed = true;  // power-on: first step event is cycle position 0 (§10)
+	bool gateHigh = false;   // a detected gate is held, so routing is latched (§5.1)
+	bool routeA = false;     // current routing; starts on B like the prototype
+
+	// Would a gate on the current step go to A?
+	bool target(const Params& p) const {
+		Steps pat = pattern(p.algo, p.L, p.P, p.phase, rank);
+		bool pass = pat[(step < 0 ? 0 : step) % p.L];
+		return pass != p.invert;
+	}
+
+	// RST edge or button: arm, and re-roll in Random (§6.1).
+	template <class Rng>
+	void armReset(const Params& p, Rng&& rng) {
+		resetArmed = true;
+		if (p.algo == RANDOM) rank = newRank(rng);
+	}
+
+	// A step event: GATE rise in gate mode, CLK rise in clock mode (§4.3).
+	void stepEvent(const Params& p) {
+		k = resetArmed ? 0 : ((k < 0 ? 0 : k) % p.L + 1) % p.L;
+		resetArmed = false;
+		step = visit(k, p.stride, p.L);
+		settle(p);
+	}
+
+	// Detected GATE rise. Gate mode steps first; then the decision is latched until the fall.
+	void gateRise(const Params& p, bool clockMode) {
+		if (!clockMode) stepEvent(p);
+		routeA = target(p);
+		gateHigh = true;
+	}
+
+	void gateFall(const Params& p) { gateHigh = false; routeA = target(p); }
+
+	// Parameters may have changed: apply at once unless a gate is held (§5.1). Safe to call every sample.
+	void settle(const Params& p) { if (!gateHigh) routeA = target(p); }
+};
+
+// Step LED brightness (§8): off beyond L, bright if the step's gates go to A (INV and B/A included),
+// dim if they go to B. Once a step has played, the current step blinks (blinkOn = phase of the blink).
+static constexpr float LED_DIM = 0.28f;
+inline float stepLight(int i, const Steps& pat, const Params& p, const Engine& e, bool blinkOn) {
+	if (i >= p.L) return 0.f;
+	if (!e.resetArmed && i == e.step) return blinkOn ? 1.f : 0.05f;
+	return pat[i] != p.invert ? 1.f : LED_DIM;
+}
+
+// ---- controls: RESET/SHIFT button, Shift edits, catch-up (§6.2, §6.3) ----
+// Knob values are physical positions 0..1. The stored values are what the module actually uses.
+struct Controls {
+	static constexpr float LATCH_TIME = 2.f;  // s held without turning -> Shift latches (VCV only)
+	static constexpr float CATCH_WINDOW = 0.02f;
+
+	// Stored values (persisted)
+	float plsStored = 0.5f, lenStored = 1.f; // primaries
+	float phaseFrac = 0.f;                   // secondary of LENGTH, wraps
+	float strideNorm = 0.f;                  // secondary of PULSES, clamps; strideFrom(0) = 1
+	bool catchPls = false, catchLen = false; // knob must pass its stored value before it works again
+	bool latched = false;
+
+	// Transient
+	bool primed = false;      // first process() only records knob positions
+	float lastPls = 0.f, lastLen = 0.f;
+	bool down = false;        // physical button state last time
+	bool held = false;        // button down as a Shift hold (not the press that exits or made a latch)
+	bool exitPress = false;   // the current press exits a latched Shift: no reset on release
+	bool moved = false;       // a knob was turned during this hold
+	float holdTime = 0.f;
+
+	bool shift(bool kbdShift) const { return held || latched || kbdShift; }
+
+	// Make stored values follow the knobs (Initialize, Randomize, first use).
+	void sync(float plsKnob, float lenKnob) {
+		plsStored = lastPls = plsKnob; lenStored = lastLen = lenKnob;
+		catchPls = catchLen = false; primed = true;
+	}
+
+	// Call every sample (or block). Returns true when a reset should fire.
+	bool process(float dt, bool buttonDown, bool kbdShift, float plsKnob, float lenKnob) {
+		bool reset = false;
+		if (buttonDown && !down) {                    // press
+			if (latched) { latched = false; exitPress = true; }
+			else { held = true; moved = false; holdTime = 0.f; }
+		} else if (!buttonDown && down) {             // release
+			if (exitPress) exitPress = false;
+			else if (held && !moved) reset = true;     // a plain short press resets, on release
+			held = false;
+		} else if (held) {                            // still held
+			holdTime += dt;
+			if (holdTime >= LATCH_TIME && !moved) { latched = true; held = false; } // release won't reset
+		}
+		down = buttonDown;
+
+		if (!primed) { lastPls = plsKnob; lastLen = lenKnob; primed = true; }
+		bool sh = shift(kbdShift);
+		knob(plsKnob, lastPls, plsStored, catchPls, sh, [&](float d) { strideNorm = clamp01(strideNorm + d); });
+		knob(lenKnob, lastLen, lenStored, catchLen, sh, [&](float d) { phaseFrac = wrap01(phaseFrac + d); });
+		return reset;
+	}
+
+private:
+	template <class Secondary>
+	void knob(float now, float& last, float& stored, bool& catching, bool sh, Secondary&& secondary) {
+		float d = now - last;
+		if (d == 0.f) return;
+		if (sh) {                         // Shift: move the secondary relatively; primary stays frozen
+			secondary(d);
+			catching = true;
+			moved = true;
+		} else if (catching) {            // catch-up: wait until the knob passes the stored value
+			if ((last - stored) * (now - stored) <= 0.f || std::fabs(now - stored) < CATCH_WINDOW) {
+				catching = false;
+				stored = now;
+			}
+		} else {
+			stored = now;
+		}
+		last = now;
+	}
+};
+
+// ---- fixed 2 ms delay for GATE in clock mode (SPEC §4.2 implementation note) ----
+struct DelayLine {
+	static constexpr int MAX = 1600; // 2 ms at 768 kHz = 1536 samples
+	std::array<float, MAX> buf{};
+	int n = 96, pos = 0;
+	void setSampleRate(float sr) {
+		int m = (int)std::round(0.002f * sr);
+		n = m < 1 ? 1 : m > MAX ? MAX : m;
+		pos = 0;
+		buf.fill(0.f);
+	}
+	// Feed every sample, whatever the mode, so the line is never stale.
+	float process(float in) {
+		float out = buf[pos];
+		buf[pos] = in;
+		pos = (pos + 1) % n;
+		return out;
+	}
+};
+
+} // namespace moire
