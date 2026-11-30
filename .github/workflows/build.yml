@@ -49,8 +49,8 @@ jobs:
           msystem: MINGW64
           update: true
           install: >-
-            make tar unzip zip zstd curl
-            mingw-w64-x86_64-gcc mingw-w64-x86_64-jq
+            make tar unzip zip zstd curl jq file
+            mingw-w64-x86_64-gcc
 
       - name: Install zstd (macOS)
         if: runner.os == 'macOS'
@@ -86,6 +86,17 @@ jobs:
           for f in plugin.json res/ LICENSE LICENSE-art.md; do
             grep -q "^${slug}/${f}" contents.txt || { echo "::error::$f missing from $pkg"; cat contents.txt; exit 1; }
           done
+          # The binary must be for this platform (catches a mac-x64 build that came out arm64).
+          case "${{ matrix.platform }}" in
+            lin-x64) lib=plugin.so; want="ELF 64-bit.*x86-64" ;;
+            win-x64) lib=plugin.dll; want="PE32\+.*x86-64" ;;
+            mac-x64) lib=plugin.dylib; want="Mach-O 64-bit.*x86_64" ;;
+            mac-arm64) lib=plugin.dylib; want="Mach-O 64-bit.*arm64" ;;
+          esac
+          mkdir -p unpacked && zstd -dc "$pkg" | tar -x -C unpacked
+          info=$(file -b "unpacked/${slug}/${lib}")
+          echo "$lib: $info"
+          echo "$info" | grep -Eq "$want" || { echo "::error::$lib is not $want"; exit 1; }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
