@@ -11,6 +11,10 @@ DISTRIBUTABLES += $(wildcard LICENSE*)
 NO_SDK_GOALS := test test-% art art-%
 ifneq ($(wildcard $(RACK_DIR)/plugin.mk),)
 include $(RACK_DIR)/plugin.mk
+# After plugin.mk, so it overrides compile.mk's -std=c++11: the plugin and the tests use the same language mode.
+# macOS x64 builds with -mmacosx-version-min=10.9, so C++17 language features are fine, but library features that
+# need a newer libc++ runtime (std::optional::value, std::visit, std::filesystem, aligned new) can break the Mac build.
+CXXFLAGS += -std=c++17
 else ifneq ($(filter-out $(NO_SDK_GOALS),$(or $(MAKECMDGOALS),all)),)
 $(error Rack SDK not found at $(RACK_DIR). Set RACK_DIR, or run only: make test / make art)
 endif

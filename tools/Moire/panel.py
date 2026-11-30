@@ -5,7 +5,8 @@ Run: make art   (uses `uv run --with fonttools`)
 Font: Barlow Condensed (SIL Open Font License, tools/fonts/OFL.txt).
 The chrome toggle is Rack's own Befaco switch art (VCV component library, CC BY-NC 4.0), recoloured and scaled;
 the jacks and knob backs are Rack's PJ301M (PJ301M-dark for the outputs) and Befaco tiny knob, each with its nut turned to its own angle.
-They are read from the Rack install, set RACK_SYSTEM if Rack lives elsewhere.
+They are read from tools/Moire/vendor/ (copied from VCVRack/Rack, see its README). Set RACK_SYSTEM to read them from a
+Rack install instead.
 """
 import math
 import os
@@ -20,7 +21,8 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parents[2]  # repo root (this file is tools/Moire/panel.py)
 RES = ROOT / "res" / "Moire"
 FONTS = ROOT / "tools" / "fonts"
-RACK_SYSTEM = Path(os.environ.get("RACK_SYSTEM", "/Applications/VCV Rack 2 Free.app/Contents/Resources"))
+VENDOR = Path(__file__).resolve().parent / "vendor"  # Rack component SVGs this script reads
+RACK_SYSTEM = os.environ.get("RACK_SYSTEM")             # optional: read them from a Rack install instead
 
 W, H = 20.32, 128.5
 SX = W / 20.0  # layout E is drawn on a 20 mm panel; Rack's 4HP is 20.32 mm
@@ -380,7 +382,8 @@ SWITCH_NUTS = [a + 90 for a in SWITCH_NUTS]               # the switch art is tu
 
 
 def component(name):
-    return (RACK_SYSTEM / "res" / "ComponentLibrary" / name).read_text()
+    base = Path(RACK_SYSTEM) / "res" / "ComponentLibrary" if RACK_SYSTEM else VENDOR
+    return (base / name).read_text()
 
 
 def restop(src, gid, top, bottom):
