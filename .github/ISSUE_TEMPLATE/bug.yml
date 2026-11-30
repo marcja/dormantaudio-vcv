@@ -1,0 +1,56 @@
+name: Bug report
+description: A module does something wrong, crashes Rack, or won't load.
+labels: [bug]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options: [Moire, Other / whole plugin]
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Shown in Rack's Library menu, or the module's right-click menu under Info.
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: input
+    id: rack-version
+    attributes:
+      label: Rack version and edition
+      placeholder: "2.6.6 Free (standalone) / 2.6.6 Pro (VST3 in Ableton Live 12)"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [macOS Apple silicon, macOS Intel, Windows x64, Linux x64]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Attach a small .vcv patch that shows the problem if you can (zip it first, GitHub doesn't accept .vcv).
+      placeholder: |
+        1. Patch a clock into GATE
+        2. Turn PULSES fully right
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Rack log (for crashes or load failures)
+      description: The end of log.txt in your Rack user folder.
+      render: text

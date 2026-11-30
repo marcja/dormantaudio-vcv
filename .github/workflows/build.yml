@@ -1,0 +1,106 @@
+# Builds the plugin package (.vcvplugin) for every platform the VCV Library ships.
+# Called by ci.yml (every PR and push to main) and release.yml (v* tags).
+# These builds are for testing and GitHub Releases. The VCV Library builds its own binaries from the submitted commit.
+name: build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # Bump by hand when a new Rack SDK ships (https://vcvrack.com/downloads/). Dependabot can't see this.
+  RACK_SDK_VERSION: 2.6.6
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: lin-x64
+            os: ubuntu-24.04
+            sdk: lin-x64
+          - platform: win-x64
+            os: windows-2025
+            sdk: win-x64
+          - platform: mac-arm64
+            os: macos-15
+            sdk: mac-arm64
+          - platform: mac-x64
+            os: macos-15 # Apple silicon runner, cross-compiling for Intel
+            sdk: mac-x64
+            cross: x86_64-apple-darwin
+    defaults:
+      run:
+        shell: ${{ matrix.platform == 'win-x64' && 'msys2 {0}' || 'bash' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up MSYS2 (Windows)
+        if: matrix.platform == 'win-x64'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make tar unzip zip zstd curl jq file
+            mingw-w64-x86_64-gcc
+
+      - name: Install zstd (macOS)
+        if: runner.os == 'macOS'
+        run: command -v zstd || brew install zstd
+
+      - name: Download Rack SDK ${{ env.RACK_SDK_VERSION }} (${{ matrix.sdk }})
+        run: |
+          tmp=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")
+          url="https://vcvrack.com/downloads/Rack-SDK-${RACK_SDK_VERSION}-${{ matrix.sdk }}.zip"
+          curl -fsSL --retry 3 -o "$tmp/Rack-SDK.zip" "$url"
+          unzip -q "$tmp/Rack-SDK.zip" -d "$tmp"
+          test -f "$tmp/Rack-SDK/plugin.mk"
+          echo "RACK_DIR=$tmp/Rack-SDK" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          CROSS_COMPILE: ${{ matrix.cross }}
+        run: |
+          [ -n "$CROSS_COMPILE" ] || unset CROSS_COMPILE
+          make -j4 dist
+          ls -l dist
+
+      - name: Check the package
+        run: |
+          pkg=$(ls dist/*.vcvplugin)
+          version=$(jq -r .version plugin.json | tr -d "\r")
+          slug=$(jq -r .slug plugin.json | tr -d "\r")
+          case "$pkg" in
+            "dist/${slug}-${version}-${{ matrix.platform }}.vcvplugin") ;;
+            *) echo "::error::unexpected package name $pkg"; exit 1 ;;
+          esac
+          zstd -dc "$pkg" | tar -t > contents.txt
+          for f in plugin.json res/ LICENSE LICENSE-art.md; do
+            grep -q "^${slug}/${f}" contents.txt || { echo "::error::$f missing from $pkg"; cat contents.txt; exit 1; }
+          done
+          # The binary must be for this platform (catches a mac-x64 build that came out arm64).
+          case "${{ matrix.platform }}" in
+            lin-x64) lib=plugin.so; want="ELF 64-bit.*x86-64" ;;
+            win-x64) lib=plugin.dll; want="PE32\+.*x86-64" ;;
+            mac-x64) lib=plugin.dylib; want="Mach-O 64-bit.*x86_64" ;;
+            mac-arm64) lib=plugin.dylib; want="Mach-O 64-bit.*arm64" ;;
+          esac
+          mkdir -p unpacked && zstd -dc "$pkg" | tar -x -C unpacked
+          info=$(file -b "unpacked/${slug}/${lib}")
+          echo "$lib: $info"
+          echo "$info" | grep -Eq "$want" || { echo "::error::$lib is not $want"; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vcvplugin-${{ matrix.platform }}
+          path: dist/*.vcvplugin
+          if-no-files-found: error
+          retention-days: 14
