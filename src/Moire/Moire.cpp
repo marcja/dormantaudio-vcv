@@ -46,6 +46,8 @@ struct Moire : Module {
 	// Context-menu options (saved with the patch)
 	bool pulsesRelative = false; // PULSES spans 0..Steps instead of 0..16 (§3)
 	bool resetRerolls = false;   // in RANDOM, a reset also re-rolls the ranking (§6.1)
+	moire::CvScale plsScale = moire::CV_CONTINUOUS; // PULSES CV: 10 V = full range, or 1 semitone per pulse (§7)
+	moire::CvScale phsScale = moire::CV_CONTINUOUS; // PHASE CV: 10 V = one rotation, or 1 semitone per step (§7)
 	// Requests from the UI thread, applied at the start of process()
 	std::atomic<bool> rerollRequest{false};
 	std::atomic<int> shiftRequest{-1}; // -1 none, 0 off, 1 on
@@ -92,6 +94,7 @@ struct Moire : Module {
 		eng = moire::Engine{};
 		eng.rank = moire::newRank([] { return random::uniform(); });
 		pulsesRelative = resetRerolls = false;
+		plsScale = phsScale = moire::CV_CONTINUOUS;
 	}
 
 	// Randomize: Rack moves the knobs; the stored values jump to them (no catch-up). New random ranking too.
@@ -117,6 +120,8 @@ struct Moire : Module {
 		json_object_set_new(root, "shiftLatched", json_boolean(ctl.latched));
 		json_object_set_new(root, "pulsesRelative", json_boolean(pulsesRelative));
 		json_object_set_new(root, "resetRerolls", json_boolean(resetRerolls));
+		json_object_set_new(root, "pulsesCv", json_integer(plsScale));
+		json_object_set_new(root, "phaseCv", json_integer(phsScale));
 		return root;
 	}
 
@@ -147,6 +152,11 @@ struct Moire : Module {
 		flag("shiftLatched", ctl.latched);
 		flag("pulsesRelative", pulsesRelative);
 		flag("resetRerolls", resetRerolls);
+		auto scale = [&](const char* key, moire::CvScale& out) {
+			if (json_t* j = json_object_get(root, key)) out = json_integer_value(j) == 1 ? moire::CV_STEPPED : moire::CV_CONTINUOUS;
+		};
+		scale("pulsesCv", plsScale);
+		scale("phaseCv", phsScale);
 		ctl.primed = false; // first process() records the loaded knob positions, so loading isn't a turn
 	}
 
@@ -154,8 +164,8 @@ struct Moire : Module {
 		moire::Params p;
 		p.algo = algoFrom(params[ALGO_PARAM].getValue());
 		p.L = moire::lengthFrom(ctl.lenStored);
-		p.P = moire::pulsesFrom(ctl.plsStored, inputs[PLS_INPUT].getVoltage(), p.L, pulsesRelative);
-		p.phase = moire::phaseFrom(ctl.phaseFrac, inputs[PHS_INPUT].getVoltage(), p.L);
+		p.P = moire::pulsesFrom(ctl.plsStored, inputs[PLS_INPUT].getVoltage(), p.L, pulsesRelative, plsScale);
+		p.phase = moire::phaseFrom(ctl.phaseFrac, inputs[PHS_INPUT].getVoltage(), p.L, phsScale);
 		p.stride = moire::strideFrom(ctl.strideNorm);
 		p.invert = moire::invertFor(out, flipHigh);
 		return p;
@@ -414,6 +424,12 @@ struct MoireWidget : ModuleWidget {
 		menu->addChild(createIndexSubmenuItem("Pulses range", {"0–16 (absolute)", "0–Steps (relative)"},
 			[=] { return m->pulsesRelative ? 1 : 0; },
 			[=](size_t i) { m->pulsesRelative = i == 1; }));
+		menu->addChild(createIndexSubmenuItem("Pulses CV", {"Continuous (10 V = full range)", "Stepped (1 semitone per pulse)"},
+			[=] { return (size_t)m->plsScale; },
+			[=](size_t i) { m->plsScale = i == 1 ? moire::CV_STEPPED : moire::CV_CONTINUOUS; }));
+		menu->addChild(createIndexSubmenuItem("Phase CV", {"Continuous (10 V = one rotation)", "Stepped (1 semitone per step)"},
+			[=] { return (size_t)m->phsScale; },
+			[=](size_t i) { m->phsScale = i == 1 ? moire::CV_STEPPED : moire::CV_CONTINUOUS; }));
 	}
 };
 

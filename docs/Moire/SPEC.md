@@ -94,8 +94,11 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLK use low thr
 
 ## 7. CV
 
-- PLS and PHS have no attenuators. The CV is added to the knob position, with ±5 V = ± the full knob range.
+- PLS and PHS have no attenuators. The CV is added to the knob position.
+- **Continuous** (default): 10 V = the full range. For PLS that is 0..16 (0..L in relative mode, §3); for PHS it is one rotation. A ±5 V LFO around the knob's centre, or a 0–10 V source from the knob at 0, covers the range exactly once.
+- **Stepped** (VCV context menu, set separately for PLS and PHS): 1 semitone (1/12 V) = one pulse or one step. P = clamp(round(knob·R) + round(cv·12), 0, R), then clamped to L, where R is 16 (or L in relative mode). φ = (⌊f·L⌋ + round(cv·12)) mod L. The knob is rounded on its own, so the CV boundaries do not move with the knob's fine position.
 - Pulses CV clamps at 0 and 16 (0 and L in relative mode, §3). Phase CV **wraps**, so a ramp rotates the pattern continuously.
+- A non-finite voltage (NaN, ±Inf) reads as 0 V.
 - Length, Stride, algorithm and OUT mode have no CV.
 
 ## 8. Panel (layout E, 4HP, 20 × 128.5 mm)
@@ -114,7 +117,7 @@ From top to bottom (components between the rails, about y = 11–117 mm):
 
 ## 9. State and persistence
 
-The random ranking, all switch and knob-derived values (L, P, φ, N), and the latched Shift state are saved: with the patch in VCV, and across power cycles in hardware. VCV also saves the two context-menu options (Pulses range, Reset also re-rolls). The random ranking survives unless it is re-rolled.
+The random ranking, all switch and knob-derived values (L, P, φ, N), and the latched Shift state are saved: with the patch in VCV, and across power cycles in hardware. VCV also saves the two context-menu options (Pulses range, Reset also re-rolls, Pulses CV, Phase CV). The random ranking survives unless it is re-rolled.
 
 ## 10. Edge cases
 

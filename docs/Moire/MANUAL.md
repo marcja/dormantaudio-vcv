@@ -93,10 +93,14 @@ RESET and FLIP fire at 1 V and release below 0.1 V, the usual VCV trigger levels
 
 ## CV
 
-PULSES and PHASE CV are added to the knob, with ±5 V covering the whole range. No attenuators.
+PULSES and PHASE CV are added to the knob. No attenuators. By default 10 V covers the whole range, so both bipolar and unipolar sources work without scaling.
 
-- **PULSES**: +5 V adds the whole knob range, so with the knob at noon, +2.5 V is already at the top. The result stops at 0 and at the maximum.
-- **PHASE**: +5 V is one full rotation and it wraps. A ±5 V saw (10 V peak to peak) rotates the pattern twice per LFO cycle; a 0–5 V ramp rotates it once.
+- **PULSES**: a ±5 V LFO with the knob at noon sweeps from 0 to the maximum. A 0–10 V source with the knob fully left does the same. The result stops at 0 and at the maximum.
+- **PHASE**: 10 V is one full rotation, and it wraps. A ±5 V saw or a 0–10 V ramp rotates the pattern exactly once per cycle.
+
+**Stepped CV** (right-click menu, separately for each jack): 1 semitone (1/12 V) is one pulse or one step of rotation. Patch a quantized sequencer or a keyboard and each note picks an exact value: C adds 0, D adds 2, E an octave up adds 16. The knob is rounded to a whole count first and the CV adds to it, so the knob's fine position never shifts where the notes land. Pulses still stop at 0 and at the maximum; Phase wraps.
+
+A broken signal (NaN or infinity) on either jack reads as 0 V.
 
 ## Right-click menu
 
@@ -106,6 +110,8 @@ PULSES and PHASE CV are added to the knob, with ±5 V covering the whole range. 
 | **Re-roll random pattern** | New random ranking for the Random pattern. |
 | **Reset also re-rolls (Random)** | Off by default. When on, each reset in Random mode also re-rolls. |
 | **Pulses range** | **0–16 (absolute)**, the default: PULSES counts 0 to 16, capped at STEPS. With 4 steps, everything above about a quarter of the knob gives 4 pulses. **0–Steps (relative)**: the whole knob and CV range spans 0 to STEPS, so short patterns get the whole knob. |
+| **Pulses CV** | **Continuous (10 V = full range)**, the default, or **Stepped (1 semitone per pulse)**. See [CV](#cv). |
+| **Phase CV** | **Continuous (10 V = one rotation)**, the default, or **Stepped (1 semitone per step)**. See [CV](#cv). |
 
 Initialize sets the knobs, switches and menu options back to default and makes a new random ranking.
 

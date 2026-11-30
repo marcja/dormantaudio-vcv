@@ -1,6 +1,7 @@
 // Engine tests: no framework, no Rack. Run with `make test`.
 #include "engine.hpp"
 #include <cstdio>
+#include <limits>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -22,23 +23,70 @@ static void testMapping() {
 	CHECK(pulsesFrom(0.5f, 0.f, 16) == 8);
 	CHECK(pulsesFrom(0.5f, 5.f, 16) == 16);     // CV clamps at 16
 	CHECK(pulsesFrom(0.5f, -10.f, 16) == 0);    // ... and at 0
-	CHECK(pulsesFrom(0.f, 2.5f, 16) == 8);      // +2.5 V = half range
+	CHECK(pulsesFrom(0.f, 5.f, 16) == 8);       // +5 V = half range (10 V = full range)
+	CHECK(pulsesFrom(0.f, 10.f, 16) == 16 && pulsesFrom(0.f, 2.5f, 16) == 4); // 0–10 V from the knob at 0 covers 0..16
 	// Relative mode: the whole range spans 0..L
 	CHECK(pulsesFrom(0.5f, 0.f, 4, true) == 2 && pulsesFrom(1.f, 0.f, 4, true) == 4 && pulsesFrom(0.25f, 0.f, 4, true) == 1);
-	CHECK(pulsesFrom(0.f, 2.5f, 8, true) == 4 && pulsesFrom(0.5f, 5.f, 8, true) == 8 && pulsesFrom(0.5f, -5.f, 8, true) == 0);
+	CHECK(pulsesFrom(0.f, 5.f, 8, true) == 4 && pulsesFrom(0.5f, 5.f, 8, true) == 8 && pulsesFrom(0.5f, -5.f, 8, true) == 0);
 	CHECK(pulsesFrom(0.5f, 0.f, 16, true) == pulsesFrom(0.5f, 0.f, 16)); // same as absolute at L = 16
 	for (int L = 1; L <= 16; L++) CHECK(pulsesFrom(1.f, 0.f, L, true) == L && pulsesFrom(0.f, 0.f, L, true) == 0);
 	CHECK(effectiveStride(1, 8) == 1 && effectiveStride(9, 8) == 1 && effectiveStride(8, 8) == 1 && effectiveStride(16, 16) == 1);
 	CHECK(effectiveStride(3, 8) == 3 && effectiveStride(11, 8) == 3 && effectiveStride(5, 1) == 1);
 	CHECK(phaseFrom(0.f, 0.f, 8) == 0);
 	CHECK(phaseFrom(0.5f, 0.f, 8) == 4);
-	CHECK(phaseFrom(0.f, -1.f, 8) == 6);        // negative CV wraps: -0.2 -> 0.8
-	CHECK(phaseFrom(0.5f, -5.f, 8) == 4);       // -5 V = one full turn back
-	CHECK(phaseFrom(0.75f, 1.25f, 8) == 0);     // wraps at exactly 1
+	CHECK(phaseFrom(0.f, -2.f, 8) == 6);        // negative CV wraps: -0.2 -> 0.8
+	CHECK(phaseFrom(0.5f, -10.f, 8) == 4);      // -10 V = one full turn back
+	CHECK(phaseFrom(0.75f, 2.5f, 8) == 0);      // wraps at exactly 1
 	CHECK(phaseFrom(0.999999f, 0.f, 8) == 7);
 	CHECK(phaseFrom(0.5f, 0.f, 1) == 0);
 	// Phase is a fraction, so changing L rescales it (SPEC §3)
 	CHECK(phaseFrom(0.5f, 0.f, 16) == 8 && phaseFrom(0.5f, 0.f, 6) == 3);
+	// A ±5 V saw turns Phase exactly once: every step value appears once over the sweep
+	{
+		int seen[16] = {}, prev = -1, changes = 0;
+		for (int i = 0; i < 1000; i++) {
+			int ph = phaseFrom(0.f, -5.f + 10.f * i / 1000.f, 16);
+			seen[ph]++;
+			if (ph != prev) changes++;
+			prev = ph;
+		}
+		for (int v = 0; v < 16; v++) CHECK(seen[v] > 0);
+		CHECK(changes == 16);
+	}
+
+	// Stepped CV: 1 semitone = one pulse or step; the knob is rounded first
+	const float st = 1.f / 12.f;
+	CHECK(pulsesFrom(0.f, 0.f, 16, false, CV_STEPPED) == 0);
+	CHECK(pulsesFrom(0.f, 7 * st, 16, false, CV_STEPPED) == 7);
+	CHECK(pulsesFrom(0.f, 16 * st, 16, false, CV_STEPPED) == 16);
+	CHECK(pulsesFrom(0.f, 20 * st, 16, false, CV_STEPPED) == 16);           // clamps at 16
+	CHECK(pulsesFrom(0.5f, -3 * st, 16, false, CV_STEPPED) == 5);           // 8 - 3
+	CHECK(pulsesFrom(0.5f, -10.f, 16, false, CV_STEPPED) == 0);             // clamps at 0
+	CHECK(pulsesFrom(0.5f, 3 * st, 8, false, CV_STEPPED) == 8);             // 11, capped at L
+	CHECK(pulsesFrom(0.5f, 1 * st, 8, true, CV_STEPPED) == 5);              // relative: 4 + 1
+	CHECK(pulsesFrom(0.53f, 2 * st, 16, false, CV_STEPPED) == pulsesFrom(0.5f, 2 * st, 16, false, CV_STEPPED)); // boundaries fixed
+	CHECK(pulsesFrom(0.f, 5 * st + 0.04f, 16, false, CV_STEPPED) == 5);     // ±40 mV still the same step
+	CHECK(pulsesFrom(0.f, 5 * st - 0.04f, 16, false, CV_STEPPED) == 5);
+	for (int n = 0; n <= 16; n++) CHECK(pulsesFrom(0.f, n * st, 16, false, CV_STEPPED) == n);
+	CHECK(phaseFrom(0.f, 3 * st, 8, CV_STEPPED) == 3);
+	CHECK(phaseFrom(0.5f, 1 * st, 8, CV_STEPPED) == 5);                     // 4 + 1
+	CHECK(phaseFrom(0.f, -1 * st, 8, CV_STEPPED) == 7);                     // wraps backwards
+	CHECK(phaseFrom(0.f, 12 * st, 8, CV_STEPPED) == 4);                     // 12 mod 8
+	CHECK(phaseFrom(0.f, 10.f, 16, CV_STEPPED) == 120 % 16);
+	CHECK(phaseFrom(0.f, 1 * st, 1, CV_STEPPED) == 0);
+
+	// Non-finite CV reads as 0 V (C++ review M1)
+	const float nan = std::nanf(""), inf = std::numeric_limits<float>::infinity();
+	for (float bad : {nan, inf, -inf})
+		for (CvScale sc : {CV_CONTINUOUS, CV_STEPPED}) {
+			CHECK(pulsesFrom(0.5f, bad, 16, false, sc) == 8);
+			CHECK(pulsesFrom(0.5f, bad, 8, true, sc) == 4);
+			for (int L : {1, 3, 5, 16}) CHECK(phaseFrom(0.f, bad, L, sc) == 0);
+		}
+	CHECK(clamp01(nan) == 0.f && clamp01(inf) == 1.f && clamp01(-inf) == 0.f);
+	CHECK(wrap01(nan) == 0.f && wrap01(inf) == 0.f && wrap01(-1e-9f) < 1.f);
+	CHECK(pulsesFrom(nan, 0.f, 16) == 0 && phaseFrom(nan, 0.f, 16) == 0);  // non-finite stored value too
+	CHECK(pulsesFrom(0.f, 1e30f, 16, false, CV_STEPPED) == 16 && phaseFrom(0.f, -1e30f, 16, CV_STEPPED) >= 0);
 }
 
 static void testRank() {

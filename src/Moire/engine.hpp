@@ -14,20 +14,53 @@ enum Algo : uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 };
 using Steps = std::array<bool, MAX_LEN>;   // only [0, L) is meaningful
 using Rank = std::array<uint8_t, MAX_LEN>; // rank[k] = step with priority k (k = 0 passes first)
 
-inline float clamp01(float x) { return x < 0.f ? 0.f : x > 1.f ? 1.f : x; }
-inline float wrap01(float x) { return x - std::floor(x); }
+// Total: NaN maps to 0 and ±Inf to an end (clamp01) or to 0 (wrap01), so no non-finite value reaches an int cast.
+inline float clamp01(float x) { return x > 0.f ? (x < 1.f ? x : 1.f) : 0.f; }
+inline float wrap01(float x) {
+	if (!std::isfinite(x)) return 0.f;
+	float f = x - std::floor(x);
+	return f < 1.f ? f : 0.f;
+}
+inline float finiteOr0(float v) { return std::isfinite(v) ? v : 0.f; } // Rack doesn't sanitise voltages
 
-// ---- control mapping: knob positions are 0..1, CV in volts, ±5 V = ± full range (§7) ----
+// ---- control mapping: knob positions are 0..1, CV in volts (§7) ----
+// CV scale for PLS and PHS (context menu in VCV). Continuous: 10 V = the full range, so a ±5 V LFO around the
+// knob or a 0–10 V source from the knob at 0 covers it once. Stepped: 1 semitone (1/12 V) = one pulse or step.
+enum CvScale : uint8_t { CV_CONTINUOUS = 0, CV_STEPPED = 1 };
+constexpr float CV_FULL = 10.f;
+constexpr float CV_PER_STEP = 1.f / 12.f;
+// Whole semitones in `cv`, limited to ±lim so the int cast is always defined.
+inline int semitones(float cv, int lim) {
+	float s = std::round(finiteOr0(cv) / CV_PER_STEP);
+	return (int)(s < -lim ? -lim : s > lim ? lim : s);
+}
+
 inline int lengthFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
 inline int strideFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
 // Absolute count 0..16, clamped to L, in every algorithm (§3). With `relative` (context-menu option), the full
 // knob and CV range spans 0..L instead, so there is no dead zone at short lengths.
-inline int pulsesFrom(float norm, float cv, int L, bool relative = false) {
-	int p = (int)std::round(clamp01(norm + cv / 5.f) * (relative ? L : MAX_LEN));
+// Stepped CV: the knob is rounded on its own, then whole semitones are added, so the CV boundaries don't move
+// with the knob's fine position.
+inline int pulsesFrom(float norm, float cv, int L, bool relative = false, CvScale scale = CV_CONTINUOUS) {
+	int range = relative ? L : MAX_LEN, p;
+	if (scale == CV_STEPPED) {
+		p = (int)std::round(clamp01(norm) * range) + semitones(cv, MAX_LEN);
+		p = p < 0 ? 0 : p > range ? range : p;
+	} else {
+		p = (int)std::round(clamp01(norm + finiteOr0(cv) / CV_FULL) * range);
+	}
 	return p < L ? p : L;
 }
-// Phase is a fraction of a cycle; φ = ⌊f·L⌋. CV wraps (§3, §7).
-inline int phaseFrom(float frac, float cv, int L) { return (int)std::floor(wrap01(frac + cv / 5.f) * L) % L; }
+// Phase is a fraction of a cycle; φ = ⌊f·L⌋. CV wraps (§3, §7): continuous 10 V = one rotation, stepped
+// 1 semitone = one step.
+inline int phaseFrom(float frac, float cv, int L, CvScale scale = CV_CONTINUOUS) {
+	if (scale == CV_STEPPED) {
+		int base = (int)std::floor(wrap01(frac) * L) % L;
+		int s = semitones(cv, 1 << 20) % L;
+		return ((base + s) % L + L) % L;
+	}
+	return (int)std::floor(wrap01(frac + finiteOr0(cv) / CV_FULL) * L) % L;
+}
 
 // Fisher–Yates over steps 0..15. `rng()` returns a float in [0, 1).
 template <class Rng>

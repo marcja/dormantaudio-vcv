@@ -64,6 +64,8 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 | 5.7 | Patch the LFO square into RESET or PHASE / PULSES CV. | Resets on each rise; CV moves Phase (wrapping) or Pulses (clamped). | |
 | 5.7a | Right-click → **Shift** on, turn STEPS, then **Shift** off. | Same as 5.3 and 5.4: the menu latches and releases Shift, with no reset. | |
 | 5.7b | STEPS at 4. Right-click → **Pulses range → 0–Steps (relative)**, then sweep PULSES. | The whole knob sweep now covers 0–4 pulses (in absolute mode, everything above about a quarter is 4). The tooltip says "Pulses: n of 4". | |
+| 5.7c | PULSES fully left, PHASE stored at 0. Patch a 0–10 V saw LFO into PULSES CV, then a ±5 V saw LFO into PHASE CV. | PULSES climbs from 0 to 16 once per LFO cycle, without sitting at 16 for most of it. PHASE rotates the pattern exactly once per LFO cycle. | |
+| 5.7d | Right-click → **Pulses CV → Stepped** and **Phase CV → Stepped**. PULSES fully left. Patch a quantized sequencer playing C, D, E, G into PULSES CV. | The tooltip shows Pulses 0, 2, 4, 7 on the four notes. The same notes into PHASE CV rotate by 0, 2, 4, 7 steps (mod STEPS). | |
 | 5.8 | Save the patch, close Rack, reopen it. | Same pattern (RANDOM ranking kept), same stored PULSES, STEPS, Phase, Stride, and a latched Shift stays latched. The pattern restarts at step 1. | |
 | 5.9 | Right-click Moire → Initialize, then Randomize. | Initialize: default knobs, new ranking, menu options back to default. Randomize: knobs jump and take effect at once, no catch-up, and RANDOM gets a new ranking. | |
 
