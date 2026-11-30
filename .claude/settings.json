@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(make check)",
+      "Bash(make check-*)",
+      "Bash(make test)",
+      "Bash(make test-*)",
+      "Bash(make art)",
+      "Bash(make art-*)",
+      "Bash(python3 tools/check_manifest.py)",
+      "Bash(python3 test/*/make_acceptance_patch.py)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git branch*)",
+      "Bash(git merge-base*)"
+    ],
+    "deny": [
+      "Read(./test/*/golden.txt)",
+      "Read(./test/*/*.vcv)",
+      "Read(./res/**/*.svg)",
+      "Read(./tools/fonts/**)",
+      "Read(./build/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/check.sh\"", "timeout": 300 }
+        ]
+      }
+    ]
+  }
+}
