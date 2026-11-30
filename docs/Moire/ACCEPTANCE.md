@@ -7,7 +7,7 @@ What's in it:
 | Row | Chain | Tests |
 |---|---|---|
 | Top | LFO (8 Hz square) → Branches (60% heads) → **Moire 1** GATE. A → envelope → saw voice, B → envelope → square voice a fifth up. Scope 1: A (top), B (bottom). | 1, 2, 5 (gate mode, audible) |
-| Bottom | LFO → SEQ3 clock. SEQ3 levels (8, 5, **0.3**, 7, 3, **0.3**, 9, 6 V) × its gates (steps 4 and 7 off) → VCA → **Moire 2** GATE; the same LFO → Moire 2 CLK. Scope 2: A and B. Scope 3: incoming gates and A. | 3, 4 (clock mode, velocity, quiet notes) |
+| Bottom | LFO → SEQ3 clock. SEQ3 levels (8, 5, **0.3**, 7, 3, **0.3**, 9, 6 V) × its gates (steps 4 and 7 off) → VCA → **Moire 2** GATE; the same LFO → Moire 2 CLOCK. Scope 2: A and B. Scope 3: incoming gates and A. | 3, 4 (clock mode, velocity, quiet notes) |
 
 Mark each check ✅ or ❌, with a note for anything that fails.
 
@@ -15,9 +15,9 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 
 | # | Do | Expect | Result |
 |---|---|---|---|
-| 1.1 | EUCLID (middle icon), STEPS fully right (16). Sweep PULSES slowly from left to right and back. | Notes on the saw voice join one at a time as PULSES rises and leave in reverse; the square voice gets exactly the rest. Sweeping back gives the same pattern back. | |
-| 1.2 | Same, in BURST (left icon). | The passing steps are one unbroken run that grows from step 1. | |
-| 1.3 | Same, in RANDOM (right icon). | Nested: raising PULSES only ever adds steps, never swaps them. | |
+| 1.1 | PATTERN: EUCLID (middle icon), STEPS fully right (16). Sweep PULSES slowly from left to right and back. | Notes on the saw voice join one at a time as PULSES rises and leave in reverse; the square voice gets exactly the rest. Sweeping back gives the same pattern back. | |
+| 1.2 | Same, in PATTERN: BURST (left icon). | The passing steps are one unbroken run that grows from step 1. | |
+| 1.3 | Same, in PATTERN: RANDOM (right icon). | Nested: raising PULSES only ever adds steps, never swaps them. | |
 | 1.4 | Watch the LED grid during 1.1–1.3. | Bright = goes to A, dim = goes to B, dark = beyond STEPS, the current step blinks. | |
 | 1.5 | PULSES fully left, then fully right. | Fully left: everything on B. Fully right: everything on A (§10). | |
 | 1.6 | STEPS fully left (1 step). | Everything on one output; Phase and Stride do nothing (§10). | |
@@ -46,8 +46,8 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 | # | Do | Expect | Result |
 |---|---|---|---|
 | 4.1 | Compare Scope 3 (input) with Scope 2 (outputs). | A and B show the same voltages as the input: 8, 5, 7, 3, 9, 6 V and 0.3 V, never boosted or clipped. | |
-| 4.2 | Unpatch Moire 2's CLK (gate mode). | The 0.3 V notes no longer step the pattern but still pass to the current output (§4.1). | |
-| 4.3 | Re-patch CLK, then unpatch Moire 2's GATE (clock only). | Moire 2 becomes a gate generator: each clock pulse goes to A on pattern steps and B on the rest, matching the LED grid. ROUTE ACCENT: B gets every pulse; SWAP: A and B swap; a high FLIP jack flips it (§4.4). | |
+| 4.2 | Unpatch Moire 2's CLOCK (gate mode). | The 0.3 V notes no longer step the pattern but still pass to the current output (§4.1). | |
+| 4.3 | Re-patch CLOCK, then unpatch Moire 2's GATE (clock only). | Moire 2 becomes a gate generator: each clock pulse goes to A on pattern steps and B on the rest, matching the LED grid. ROUTE ACCENT: B gets every pulse; SWAP: A and B swap; a high FLIP jack flips it (§4.4). | |
 
 ## 5. A five-minute performance (Moire 1)
 

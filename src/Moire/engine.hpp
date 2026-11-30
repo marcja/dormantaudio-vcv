@@ -9,25 +9,25 @@ namespace moire {
 
 constexpr int MAX_LEN = 16;
 
-enum Algo : uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 };
+enum Pattern : uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 };
 
-using Steps = std::array<bool, MAX_LEN>;   // only [0, L) is meaningful
+using Steps = std::array<bool, MAX_LEN>;   // only [0, S) is meaningful
 using Rank = std::array<uint8_t, MAX_LEN>; // rank[k] = step with priority k (k = 0 passes first)
 
 inline float clamp01(float x) { return x < 0.f ? 0.f : x > 1.f ? 1.f : x; }
 inline float wrap01(float x) { return x - std::floor(x); }
 
 // ---- control mapping: knob positions are 0..1, CV in volts, ±5 V = ± full range (§7) ----
-inline int lengthFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
+inline int stepsFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
 inline int strideFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
-// Absolute count 0..16, clamped to L, in every algorithm (§3). With `relative` (context-menu option), the full
-// knob and CV range spans 0..L instead, so there is no dead zone at short lengths.
-inline int pulsesFrom(float norm, float cv, int L, bool relative = false) {
-	int p = (int)std::round(clamp01(norm + cv / 5.f) * (relative ? L : MAX_LEN));
-	return p < L ? p : L;
+// Absolute count 0..16, clamped to S, in every pattern (§3). With `relative` (context-menu option), the full
+// knob and CV range spans 0..S instead, so there is no dead zone at short lengths.
+inline int pulsesFrom(float norm, float cv, int S, bool relative = false) {
+	int p = (int)std::round(clamp01(norm + cv / 5.f) * (relative ? S : MAX_LEN));
+	return p < S ? p : S;
 }
-// Phase is a fraction of a cycle; φ = ⌊f·L⌋. CV wraps (§3, §7).
-inline int phaseFrom(float frac, float cv, int L) { return (int)std::floor(wrap01(frac + cv / 5.f) * L) % L; }
+// Phase is a fraction of a cycle; φ = ⌊f·S⌋. CV wraps (§3, §7).
+inline int phaseFrom(float frac, float cv, int S) { return (int)std::floor(wrap01(frac + cv / 5.f) * S) % S; }
 
 // Fisher–Yates over steps 0..15. `rng()` returns a float in [0, 1).
 template <class Rng>
@@ -53,55 +53,55 @@ inline bool isRank(const Rank& r) {
 }
 
 // ---- pattern model (§3) ----
-inline Steps basePattern(Algo algo, int L, int P, const Rank& rank) {
+inline Steps basePattern(Pattern algo, int S, int P, const Rank& rank) {
 	Steps out{};
 	if (algo == BURST) {
-		for (int i = 0; i < P && i < L; i++) out[i] = true;
+		for (int i = 0; i < P && i < S; i++) out[i] = true;
 	} else if (algo == EUCLID) {
-		for (int i = 0; i < L; i++) out[i] = P > 0 && (i * P) % L < P;
-	} else { // RANDOM, nested: the first P ranked steps among 0..L-1
+		for (int i = 0; i < S; i++) out[i] = P > 0 && (i * P) % S < P;
+	} else { // RANDOM, nested: the first P ranked steps among 0..S-1
 		int n = 0;
 		for (int k = 0; k < MAX_LEN && n < P; k++)
-			if (rank[k] < L) { out[rank[k]] = true; n++; }
+			if (rank[k] < S) { out[rank[k]] = true; n++; }
 	}
 	return out;
 }
 
-inline Steps pattern(Algo algo, int L, int P, int phase, const Rank& rank) {
-	Steps b = basePattern(algo, L, P, rank), out{};
-	for (int i = 0; i < L; i++) out[i] = b[((i - phase) % L + L) % L];
+inline Steps pattern(Pattern algo, int S, int P, int phase, const Rank& rank) {
+	Steps b = basePattern(algo, S, P, rank), out{};
+	for (int i = 0; i < S; i++) out[i] = b[((i - phase) % S + S) % S];
 	return out;
 }
 
-inline int gcd(int a, int b) { return b ? gcd(b, a % b) : a; } // gcd(0, L) = L
+inline int gcd(int a, int b) { return b ? gcd(b, a % b) : a; } // gcd(0, S) = S
 
-// Stride as it acts at length L: n = N mod L, and n = 0 plays the normal order like N = 1 (§3). For the tooltip.
-inline int effectiveStride(int stride, int L) { int n = stride % L; return n == 0 ? 1 : n; }
+// Stride as it acts at length S: n = N mod S, and n = 0 plays the normal order like N = 1 (§3). For the tooltip.
+inline int effectiveStride(int stride, int S) { int n = stride % S; return n == 0 ? 1 : n; }
 
-// Stride with carry: cycle position k visits step (k·n + ⌊k·g/L⌋) mod L, n = N mod L, g = gcd(n, L).
-inline int visit(int k, int stride, int L) {
-	int n = stride % L, g = gcd(n, L);
-	return (k * n + k * g / L) % L;
+// Stride with carry: cycle position k visits step (k·n + ⌊k·g/S⌋) mod S, n = N mod S, g = gcd(n, S).
+inline int visit(int k, int stride, int S) {
+	int n = stride % S, g = gcd(n, S);
+	return (k * n + k * g / S) % S;
 }
 
 // ---- stepping and routing (§4–§6) ----
 
-enum OutMode : uint8_t { OUT_AB = 0, OUT_ACC = 1, OUT_BA = 2 }; // panel order is ACC, A/B, B/A (Moire.cpp outFrom)
+enum Route : uint8_t { ROUTE_SPLIT = 0, ROUTE_ACCENT = 1, ROUTE_SWAP = 2 }; // panel order is Accent, Split, Swap (Moire.cpp routeFrom)
 
 // Resolved parameters for one moment: knobs + CV already mapped.
 struct Params {
-	Algo algo = EUCLID;
-	int L = 16, P = 8, phase = 0, stride = 1;
-	bool invert = false; // pass/drop sense flipped: OUT = B/A xor INV jack high (§5.2)
+	Pattern pattern = EUCLID;
+	int S = 16, P = 8, phase = 0, stride = 1;
+	bool swap = false; // pass/drop sense flipped: ROUTE = Swap xor FLIP jack high (§5.2)
 };
 
-// INV high flips A/B <-> B/A; in ACC it flips which subset A gets.
-inline bool invertFor(OutMode out, bool invJackHigh) { return (out == OUT_BA) != invJackHigh; }
+// FLIP high turns Split into Swap and back; in Accent it flips which subset A gets.
+inline bool swapFor(Route out, bool invJackHigh) { return (out == ROUTE_SWAP) != invJackHigh; }
 
 struct Gates { bool a, b; };
-// Which outputs carry the GATE voltage. routeA = "this gate goes to A" (invert already applied).
-inline Gates outputs(bool routeA, OutMode out) {
-	return out == OUT_ACC ? Gates{routeA, true} : Gates{routeA, !routeA};
+// Which outputs carry the GATE voltage. routeA = "this gate goes to A" (swap already applied).
+inline Gates outputs(bool routeA, Route out) {
+	return out == ROUTE_ACCENT ? Gates{routeA, true} : Gates{routeA, !routeA};
 }
 
 // A reset this soon after a step event belongs to that step (late through a cable chain, SPEC §6.1).
@@ -118,9 +118,9 @@ struct Engine {
 
 	// Would a gate on the current step go to A?
 	bool target(const Params& p) const {
-		Steps pat = pattern(p.algo, p.L, p.P, p.phase, rank);
-		bool pass = pat[(step < 0 ? 0 : step) % p.L];
-		return pass != p.invert;
+		Steps pat = pattern(p.pattern, p.S, p.P, p.phase, rank);
+		bool pass = pat[(step < 0 ? 0 : step) % p.S];
+		return pass != p.swap;
 	}
 
 	// Call once per sample (or block) with the elapsed time.
@@ -132,7 +132,7 @@ struct Engine {
 	bool reset(const Params& p) {
 		if (!resetArmed && k >= 0 && sinceStep <= LATE_RESET) {
 			k = 0;
-			step = visit(0, p.stride, p.L);
+			step = visit(0, p.stride, p.S);
 			settle(p);
 			return true;
 		}
@@ -146,10 +146,10 @@ struct Engine {
 
 	// A step event: GATE rise in gate mode, CLK rise in clock mode (§4.3).
 	void stepEvent(const Params& p) {
-		k = resetArmed ? 0 : ((k < 0 ? 0 : k) % p.L + 1) % p.L;
+		k = resetArmed ? 0 : ((k < 0 ? 0 : k) % p.S + 1) % p.S;
 		resetArmed = false;
 		sinceStep = 0.f;
-		step = visit(k, p.stride, p.L);
+		step = visit(k, p.stride, p.S);
 		settle(p);
 	}
 
@@ -166,13 +166,13 @@ struct Engine {
 	void settle(const Params& p) { if (!gateHigh) routeA = target(p); }
 };
 
-// Step LED brightness (§8): off beyond L, bright if the step's gates go to A (INV and B/A included),
+// Step LED brightness (§8): off beyond S, bright if the step's gates go to A (FLIP and SWAP included),
 // dim if they go to B. Once a step has played, the current step blinks (blinkOn = phase of the blink).
 static constexpr float LED_DIM = 0.28f;
 inline float stepLight(int i, const Steps& pat, const Params& p, const Engine& e, bool blinkOn) {
-	if (i >= p.L) return 0.f;
+	if (i >= p.S) return 0.f;
 	if (!e.resetArmed && i == e.step) return blinkOn ? 1.f : 0.05f;
-	return pat[i] != p.invert ? 1.f : LED_DIM;
+	return pat[i] != p.swap ? 1.f : LED_DIM;
 }
 
 // ---- controls: RESET/SHIFT button, Shift edits, catch-up (§6.2, §6.3) ----
@@ -182,15 +182,15 @@ struct Controls {
 	static constexpr float CATCH_WINDOW = 0.02f;
 
 	// Stored values (persisted)
-	float plsStored = 0.5f, lenStored = 1.f; // primaries
-	float phaseFrac = 0.f;                   // secondary of LENGTH, wraps
+	float plsStored = 0.5f, stepsStored = 1.f; // primaries
+	float phaseFrac = 0.f;                   // secondary of STEPS, wraps
 	float strideNorm = 0.f;                  // secondary of PULSES, clamps; strideFrom(0) = 1
-	bool catchPls = false, catchLen = false; // knob must pass its stored value before it works again
+	bool catchPls = false, catchSteps = false; // knob must pass its stored value before it works again
 	bool latched = false;
 
 	// Transient
 	bool primed = false;      // first process() only records knob positions
-	float lastPls = 0.f, lastLen = 0.f;
+	float lastPls = 0.f, lastSteps = 0.f;
 	bool down = false;        // physical button state last time
 	bool held = false;        // button down as a Shift hold (not the press that exits or made a latch)
 	bool exitPress = false;   // the current press exits a latched Shift: no reset on release
@@ -207,13 +207,13 @@ struct Controls {
 	}
 
 	// Make stored values follow the knobs (Initialize, Randomize, first use).
-	void sync(float plsKnob, float lenKnob) {
-		plsStored = lastPls = plsKnob; lenStored = lastLen = lenKnob;
-		catchPls = catchLen = false; primed = true;
+	void sync(float plsKnob, float stepsKnob) {
+		plsStored = lastPls = plsKnob; stepsStored = lastSteps = stepsKnob;
+		catchPls = catchSteps = false; primed = true;
 	}
 
 	// Call every sample (or block). Returns true when a reset should fire.
-	bool process(float dt, bool buttonDown, bool kbdShift, float plsKnob, float lenKnob) {
+	bool process(float dt, bool buttonDown, bool kbdShift, float plsKnob, float stepsKnob) {
 		bool reset = false;
 		if (buttonDown && !down) {                    // press
 			if (latched) { latched = false; exitPress = true; }
@@ -228,10 +228,10 @@ struct Controls {
 		}
 		down = buttonDown;
 
-		if (!primed) { lastPls = plsKnob; lastLen = lenKnob; primed = true; }
+		if (!primed) { lastPls = plsKnob; lastSteps = stepsKnob; primed = true; }
 		bool sh = shift(kbdShift);
 		knob(plsKnob, lastPls, plsStored, catchPls, sh, [&](float d) { strideNorm = clamp01(strideNorm + d); });
-		knob(lenKnob, lastLen, lenStored, catchLen, sh, [&](float d) { phaseFrac = wrap01(phaseFrac + d); });
+		knob(stepsKnob, lastSteps, stepsStored, catchSteps, sh, [&](float d) { phaseFrac = wrap01(phaseFrac + d); });
 		return reset;
 	}
 
