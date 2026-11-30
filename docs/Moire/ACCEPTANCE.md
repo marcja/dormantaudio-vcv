@@ -56,16 +56,16 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 | 5.1 | Short-press RESET, in each PATTERN. | On release, the next gate starts the pattern at step 1. The pattern itself never changes, in RANDOM too. | |
 | 5.1a | RANDOM: right-click → **Re-roll random pattern**. | A new random pattern; PULSES still adds and removes steps in a fixed order. | |
 | 5.1b | RANDOM: right-click → tick **Reset also re-rolls (Random)**, then short-press RESET. | Each reset now also re-rolls. Untick it again afterwards. | |
-| 5.2 | Hold RESET for 2 s. | The button blinks: Shift is latched. Releasing doesn't reset. | |
-| 5.3 | While latched: turn STEPS, then PULSES. | STEPS moves Phase (the pattern rotates); PULSES moves Stride (the playing order jumps). The tooltips show "Phase n" and "Stride n". | |
-| 5.4 | Press RESET again. | Shift ends, with no reset. | |
-| 5.5 | Turn STEPS and PULSES a little. | Each does nothing until it passes its stored value (tooltip: "turn past stored value"), then takes over again. | |
-| 5.6 | Hold the keyboard Shift key while dragging STEPS. | Same as 5.3, without latching. | |
+| 5.2 | Hold RESET for 2 s. | At 2 s, while still held, Shift turns on: the button blinks and amber STRIDE and PHASE knobs replace PULSES and STEPS. Releasing doesn't reset. | |
+| 5.3 | While Shift is on: turn PHASE, then STRIDE. | PHASE rotates the pattern; STRIDE changes the playing order. The tooltips show "Phase: n of S steps" and "Stride: n". Right-click PHASE → type 2: the pattern is rotated by exactly 2 steps. | |
+| 5.4 | Short-press RESET while Shift is on. | A reset (next gate is step 1); Shift stays on. | |
+| 5.5 | Hold RESET 2 s again. | Shift turns off, with no reset. PULSES and STEPS are back, still at their own values (no jump, no catch-up). | |
+| 5.6 | Drag a knob with the keyboard Shift key held. | Rack's fine adjustment, nothing else: Moire has no keyboard Shift. Ctrl+Z undoes a STRIDE or PHASE change. | |
 | 5.7 | Patch the LFO square into RESET or PHASE / PULSES CV. | Resets on each rise; CV moves Phase (wrapping) or Pulses (clamped). | |
-| 5.7a | Right-click → **Shift** on, turn STEPS, then **Shift** off. | Same as 5.3 and 5.4: the menu latches and releases Shift, with no reset. | |
+| 5.7a | Right-click → **Shift** on, turn PHASE, then **Shift** off. | Same as 5.2 and 5.5, with no reset. | |
 | 5.7b | STEPS at 4. Right-click → **Pulses range → 0–Steps (relative)**, then sweep PULSES. | The whole knob sweep now covers 0–4 pulses (in absolute mode, everything above about a quarter is 4). The tooltip says "Pulses: n of 4". | |
-| 5.8 | Save the patch, close Rack, reopen it. | Same pattern (RANDOM ranking kept), same stored PULSES, STEPS, Phase, Stride, and a latched Shift stays latched. The pattern restarts at step 1. | |
-| 5.9 | Right-click Moire → Initialize, then Randomize. | Initialize: default knobs, new ranking, menu options back to default. Randomize: knobs jump and take effect at once, no catch-up, and RANDOM gets a new ranking. | |
+| 5.8 | Turn Shift on, save the patch, close Rack, reopen it. | Same pattern (RANDOM ranking kept), same PULSES, STEPS, Phase, Stride and menu options. Shift is off. The pattern restarts at step 1. | |
+| 5.9 | Right-click Moire → Initialize, then Randomize. | Initialize: default knobs (Stride 1, Phase 0), Shift off, new ranking, menu options back to default. Randomize: all four knobs and the switches jump, and RANDOM gets a new ranking. | |
 
 ## 6. Late reset (Moire 2, clock mode)
 
@@ -73,3 +73,15 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 |---|---|---|---|
 | 6.1 | Divide the LFO square by 8 with any clock divider, and patch the divider's output through one more module (for example Fundamental 8VERT with row 1 at 1.0) into Moire 2 RESET. Each cable adds one sample, so the reset now arrives a sample or two after the clock it belongs to. | Every 8 clocks the pattern starts again on step 1: the cycle LED flashes on that clock and the first lit LED blinks. Before this fix it restarted one step late. | |
 | 6.2 | Patch RESET from a 0–10 V slow sine instead. | It fires once per cycle on the way up through 1 V, never on small wiggles near 0.4 V. | |
+
+## 7. Clock/gate alignment and bypass (Moire 2)
+
+| # | Do | Expect | Result |
+|---|---|---|---|
+| 7.1 | Scope 3: compare GATE with A at the default setting (right-click → **Clock/gate alignment → 1 ms**). | A is 1 ms later than GATE. | |
+| 7.2 | Set it to **Off**, then **2 ms (hardware)**. | Off: no delay, and routing still follows the clock. 2 ms: A is 2 ms late. Each setting is kept after save and reload. | |
+| 7.3 | With Moire 2 in gate mode (CLOCK unpatched) and a long gate held, patch CLOCK. | The held gate is not cut or doubled on A or B. | |
+| 7.4 | Bypass Moire 1 (Ctrl+E). | Every gate comes out of A; B is silent. | |
+| 7.5 | Bypass Moire 2 with GATE unpatched (clock only). | The clock comes out of A; B is silent. | |
+| 7.6 | Hover over the step LEDs, the pills and the button. | Tooltips: "Step n", "A output", "B output", "Cycle start / Shift". The lit pills glow with a rounded halo. | |
+| 7.7 | Right-click the PATTERN and ROUTE switches. | The menu lists the positions left to right, in panel order (Burst, Euclid, Random; Accent, Split, Swap), and clicking the switch steps left → centre → right. | |
