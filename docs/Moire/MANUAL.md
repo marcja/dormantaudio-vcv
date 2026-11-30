@@ -33,7 +33,7 @@ Use it to thin a busy random rhythm into something sparser, to split a line betw
 | **PULSES** | CV added to the PULSES knob. |
 | **PHASE** | CV added to Phase. It wraps, so a ramp rotates the pattern round and round. |
 
-The **A** and **B** pills above the outputs light with each gate, brighter for higher voltages.
+The outputs have dark centres; the inputs are all silver. The **A** and **B** pills above the outputs light with each gate, brighter for higher voltages.
 
 All jacks are mono. With a poly cable, Moire uses channel 1.
 

@@ -12,24 +12,24 @@ static int failures = 0, checks = 0;
 #define CHECK(cond) do { checks++; if (!(cond)) { failures++; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
 static Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }
-static int count(const Steps& s, int L) { int n = 0; for (int i = 0; i < L; i++) n += s[i]; return n; }
-static const Algo ALGOS[] = {BURST, EUCLID, RANDOM};
+static int count(const Steps& s, int S) { int n = 0; for (int i = 0; i < S; i++) n += s[i]; return n; }
+static const Pattern PATTERNS[] = {BURST, EUCLID, RANDOM};
 
 static void testMapping() {
-	CHECK(lengthFrom(0.f) == 1 && lengthFrom(1.f) == 16 && lengthFrom(2.f) == 16 && lengthFrom(-1.f) == 1);
+	CHECK(stepsFrom(0.f) == 1 && stepsFrom(1.f) == 16 && stepsFrom(2.f) == 16 && stepsFrom(-1.f) == 1);
 	CHECK(strideFrom(0.f) == 1 && strideFrom(1.f) == 16);
 	CHECK(pulsesFrom(1.f, 0.f, 16) == 16);
-	CHECK(pulsesFrom(1.f, 0.f, 5) == 5);        // clamped to L
+	CHECK(pulsesFrom(1.f, 0.f, 5) == 5);        // clamped to S
 	CHECK(pulsesFrom(0.5f, 0.f, 16) == 8);
 	CHECK(pulsesFrom(0.5f, 5.f, 16) == 16);     // CV clamps at 16
 	CHECK(pulsesFrom(0.5f, -10.f, 16) == 0);    // ... and at 0
 	CHECK(pulsesFrom(0.f, 5.f, 16) == 8);       // +5 V = half range (10 V = full range)
 	CHECK(pulsesFrom(0.f, 10.f, 16) == 16 && pulsesFrom(0.f, 2.5f, 16) == 4); // 0–10 V from the knob at 0 covers 0..16
-	// Relative mode: the whole range spans 0..L
+	// Relative mode: the whole range spans 0..S
 	CHECK(pulsesFrom(0.5f, 0.f, 4, true) == 2 && pulsesFrom(1.f, 0.f, 4, true) == 4 && pulsesFrom(0.25f, 0.f, 4, true) == 1);
 	CHECK(pulsesFrom(0.f, 5.f, 8, true) == 4 && pulsesFrom(0.5f, 5.f, 8, true) == 8 && pulsesFrom(0.5f, -5.f, 8, true) == 0);
-	CHECK(pulsesFrom(0.5f, 0.f, 16, true) == pulsesFrom(0.5f, 0.f, 16)); // same as absolute at L = 16
-	for (int L = 1; L <= 16; L++) CHECK(pulsesFrom(1.f, 0.f, L, true) == L && pulsesFrom(0.f, 0.f, L, true) == 0);
+	CHECK(pulsesFrom(0.5f, 0.f, 16, true) == pulsesFrom(0.5f, 0.f, 16)); // same as absolute at S = 16
+	for (int S = 1; S <= 16; S++) CHECK(pulsesFrom(1.f, 0.f, S, true) == S && pulsesFrom(0.f, 0.f, S, true) == 0);
 	CHECK(effectiveStride(1, 8) == 1 && effectiveStride(9, 8) == 1 && effectiveStride(8, 8) == 1 && effectiveStride(16, 16) == 1);
 	CHECK(effectiveStride(3, 8) == 3 && effectiveStride(11, 8) == 3 && effectiveStride(5, 1) == 1);
 	CHECK(phaseFrom(0.f, 0.f, 8) == 0);
@@ -39,7 +39,7 @@ static void testMapping() {
 	CHECK(phaseFrom(0.75f, 2.5f, 8) == 0);      // wraps at exactly 1
 	CHECK(phaseFrom(0.999999f, 0.f, 8) == 7);
 	CHECK(phaseFrom(0.5f, 0.f, 1) == 0);
-	// Phase is a fraction, so changing L rescales it (SPEC §3)
+	// Phase is a fraction, so changing S rescales it (SPEC §3)
 	CHECK(phaseFrom(0.5f, 0.f, 16) == 8 && phaseFrom(0.5f, 0.f, 6) == 3);
 	// A ±5 V saw turns Phase exactly once: every step value appears once over the sweep
 	{
@@ -106,54 +106,54 @@ static void testRank() {
 }
 
 static void testCarryPermutation() {
-	for (int L = 1; L <= 16; L++)
+	for (int S = 1; S <= 16; S++)
 		for (int N = 1; N <= 16; N++) {
 			bool seen[MAX_LEN] = {};
-			for (int k = 0; k < L; k++) { int v = visit(k, N, L); CHECK(v >= 0 && v < L); seen[v] = true; }
-			for (int i = 0; i < L; i++) CHECK(seen[i]); // every step exactly once per cycle
-			if (N % L == 1 % L)
-				for (int k = 0; k < L; k++) CHECK(visit(k, N, L) == k); // N ≡ 1 is the normal order
+			for (int k = 0; k < S; k++) { int v = visit(k, N, S); CHECK(v >= 0 && v < S); seen[v] = true; }
+			for (int i = 0; i < S; i++) CHECK(seen[i]); // every step exactly once per cycle
+			if (N % S == 1 % S)
+				for (int k = 0; k < S; k++) CHECK(visit(k, N, S) == k); // N ≡ 1 is the normal order
 		}
 }
 
 static void testPatterns() {
 	Rank rank = identityRank();
-	for (Algo a : ALGOS)
-		for (int L = 1; L <= 16; L++)
-			for (int P = 0; P <= L; P++)
-				for (int ph = 0; ph < L; ph++) {
-					Steps base = basePattern(a, L, P, rank), pat = pattern(a, L, P, ph, rank);
-					CHECK(count(base, L) == P);                       // Pulses is an absolute count
-					for (int i = 0; i < L; i++) CHECK(pat[i] == base[((i - ph) % L + L) % L]); // phase rotates
-					for (int i = L; i < MAX_LEN; i++) CHECK(!pat[i]); // nothing beyond L
+	for (Pattern a : PATTERNS)
+		for (int S = 1; S <= 16; S++)
+			for (int P = 0; P <= S; P++)
+				for (int ph = 0; ph < S; ph++) {
+					Steps base = basePattern(a, S, P, rank), pat = pattern(a, S, P, ph, rank);
+					CHECK(count(base, S) == P);                       // Pulses is an absolute count
+					for (int i = 0; i < S; i++) CHECK(pat[i] == base[((i - ph) % S + S) % S]); // phase rotates
+					for (int i = S; i < MAX_LEN; i++) CHECK(!pat[i]); // nothing beyond S
 				}
-	// §10: P = 0 -> nothing passes; P >= L -> everything passes; L = 1 is uniform
-	for (Algo a : ALGOS)
-		for (int L = 1; L <= 16; L++) {
-			CHECK(count(pattern(a, L, 0, 0, rank), L) == 0);
-			CHECK(count(pattern(a, L, L, L - 1, rank), L) == L);
-			CHECK(count(pattern(a, L, pulsesFrom(1.f, 0.f, L), 0, rank), L) == L);
+	// §10: P = 0 -> nothing passes; P >= S -> everything passes; S = 1 is uniform
+	for (Pattern a : PATTERNS)
+		for (int S = 1; S <= 16; S++) {
+			CHECK(count(pattern(a, S, 0, 0, rank), S) == 0);
+			CHECK(count(pattern(a, S, S, S - 1, rank), S) == S);
+			CHECK(count(pattern(a, S, pulsesFrom(1.f, 0.f, S), 0, rank), S) == S);
 		}
 	for (int N = 1; N <= 16; N++) CHECK(visit(0, N, 1) == 0);
 	// Burst: one contiguous run from step 0
-	for (int L = 2; L <= 16; L++)
-		for (int P = 1; P < L; P++) {
-			Steps b = basePattern(BURST, L, P, rank);
-			for (int i = 0; i < L; i++) CHECK(b[i] == (i < P));
+	for (int S = 2; S <= 16; S++)
+		for (int P = 1; P < S; P++) {
+			Steps b = basePattern(BURST, S, P, rank);
+			for (int i = 0; i < S; i++) CHECK(b[i] == (i < P));
 		}
 	// Euclidean known cases
-	auto bits = [](const Steps& s, int L) { std::string o; for (int i = 0; i < L; i++) o += s[i] ? '1' : '0'; return o; };
+	auto bits = [](const Steps& s, int S) { std::string o; for (int i = 0; i < S; i++) o += s[i] ? '1' : '0'; return o; };
 	CHECK(bits(basePattern(EUCLID, 8, 3, rank), 8) == "10010010");
 	CHECK(bits(basePattern(EUCLID, 16, 5, rank), 16) == "1000100100100100");
 	CHECK(bits(basePattern(EUCLID, 4, 2, rank), 4) == "1010");
-	// Random is nested: raising P only adds steps, for every L
+	// Random is nested: raising P only adds steps, for every S
 	Rank r = {7, 2, 13, 0, 9, 4, 15, 11, 1, 6, 12, 3, 14, 8, 5, 10};
-	for (int L = 1; L <= 16; L++)
-		for (int P = 0; P < L; P++) {
-			Steps lo = basePattern(RANDOM, L, P, r), hi = basePattern(RANDOM, L, P + 1, r);
-			for (int i = 0; i < L; i++) CHECK(!lo[i] || hi[i]);
+	for (int S = 1; S <= 16; S++)
+		for (int P = 0; P < S; P++) {
+			Steps lo = basePattern(RANDOM, S, P, r), hi = basePattern(RANDOM, S, P + 1, r);
+			for (int i = 0; i < S; i++) CHECK(!lo[i] || hi[i]);
 		}
-	CHECK(bits(basePattern(RANDOM, 8, 3, r), 8) == "10100001"); // steps 7, 2, 0 (13 is beyond L)
+	CHECK(bits(basePattern(RANDOM, 8, 3, r), 8) == "10100001"); // steps 7, 2, 0 (13 is beyond S)
 }
 
 // Compare against the original prototype's Masker (test/Moire/golden.txt, cases dumped from it).
@@ -165,27 +165,27 @@ static void testGolden(const char* path) {
 		std::istringstream in(line);
 		std::string kind; in >> kind;
 		if (kind == "P") {
-			int a, L, P; std::string rs; in >> a >> L >> P >> rs;
+			int a, S, P; std::string rs; in >> a >> S >> P >> rs;
 			Rank rank; for (int i = 0; i < MAX_LEN; i++) rank[i] = (uint8_t)std::stoi(rs.substr(i, 1), nullptr, 16);
-			for (int ph = 0; ph < L; ph++) {
+			for (int ph = 0; ph < S; ph++) {
 				std::string want, got; in >> want;
-				Steps s = pattern((Algo)a, L, P, ph, rank);
-				for (int i = 0; i < L; i++) got += s[i] ? '1' : '0';
+				Steps s = pattern((Pattern)a, S, P, ph, rank);
+				for (int i = 0; i < S; i++) got += s[i] ? '1' : '0';
 				checks++;
-				if (got != want) { failures++; std::printf("FAIL golden pattern algo=%d L=%d P=%d phase=%d: got %s want %s\n", a, L, P, ph, got.c_str(), want.c_str()); }
+				if (got != want) { failures++; std::printf("FAIL golden pattern algo=%d S=%d P=%d phase=%d: got %s want %s\n", a, S, P, ph, got.c_str(), want.c_str()); }
 			}
 		} else if (kind == "V") {
-			int L, N; in >> L >> N;
-			for (int k = 0; k < L; k++) {
+			int S, N; in >> S >> N;
+			for (int k = 0; k < S; k++) {
 				int want; in >> want; checks++;
-				if (visit(k, N, L) != want) { failures++; std::printf("FAIL golden visit L=%d N=%d k=%d: got %d want %d\n", L, N, k, visit(k, N, L), want); }
+				if (visit(k, N, S) != want) { failures++; std::printf("FAIL golden visit S=%d N=%d k=%d: got %d want %d\n", S, N, k, visit(k, N, S), want); }
 			}
 		} else if (kind == "S") {
 			// Replay the prototype's reducer trace on our Engine (no resets in Random, so no rng needed).
 			static Engine e; static int lastClock = -1;
 			int clock, a, inv, pos, stp, armed, held, ra; std::string action; Params p;
-			in >> clock >> action >> a >> p.L >> p.P >> p.phase >> p.stride >> inv >> pos >> stp >> armed >> held >> ra;
-			p.algo = (Algo)a; p.invert = inv;
+			in >> clock >> action >> a >> p.S >> p.P >> p.phase >> p.stride >> inv >> pos >> stp >> armed >> held >> ra;
+			p.pattern = (Pattern)a; p.swap = inv;
 			if (clock != lastClock) { e = Engine{}; e.rank = {7, 2, 13, 0, 9, 4, 15, 11, 1, 6, 12, 3, 14, 8, 5, 10}; lastClock = clock; }
 			if (action == "gateRise") e.gateRise(p, clock);
 			else if (action == "gateFall") e.gateFall(p);
@@ -203,8 +203,8 @@ static void testGolden(const char* path) {
 	CHECK(lines == 864 + 6000);
 }
 
-static Params P(Algo a, int L, int Pn, int ph = 0, int N = 1, bool inv = false) {
-	Params p; p.algo = a; p.L = L; p.P = Pn; p.phase = ph; p.stride = N; p.invert = inv; return p;
+static Params P(Pattern a, int S, int Pn, int ph = 0, int N = 1, bool inv = false) {
+	Params p; p.pattern = a; p.S = S; p.P = Pn; p.phase = ph; p.stride = N; p.swap = inv; return p;
 }
 
 static void testStepping() {
@@ -214,7 +214,7 @@ static void testStepping() {
 	Params p = P(BURST, 4, 2);
 	e.stepEvent(p);
 	CHECK(e.k == 0 && e.step == 0 && !e.resetArmed);
-	for (int i = 1; i < 9; i++) { e.stepEvent(p); CHECK(e.k == i % 4); } // wraps at L
+	for (int i = 1; i < 9; i++) { e.stepEvent(p); CHECK(e.k == i % 4); } // wraps at S
 	// Stride: the step played follows visit(k)
 	Engine s; Params ps = P(BURST, 8, 3, 0, 3);
 	int order[8] = {0, 3, 6, 1, 4, 7, 2, 5};
@@ -222,12 +222,12 @@ static void testStepping() {
 	// Armed reset mid-cycle: next event is position 0
 	e.stepEvent(p); CHECK(e.k == 1);
 	e.elapse(0.1f); e.reset(p); e.stepEvent(p); CHECK(e.k == 0);
-	// Length change wraps k: k = 10, L -> 4 gives (10 mod 4) + 1 = 3
+	// Steps change wraps k: k = 10, S -> 4 gives (10 mod 4) + 1 = 3
 	Engine w; Params p16 = P(EUCLID, 16, 5);
 	for (int i = 0; i <= 10; i++) w.stepEvent(p16);
 	CHECK(w.k == 10);
 	w.stepEvent(P(EUCLID, 4, 2)); CHECK(w.k == 3);
-	// Algorithm change keeps k (§10)
+	// Pattern change keeps k (§10)
 	w.stepEvent(P(EUCLID, 4, 2)); int k = w.k;
 	w.settle(P(RANDOM, 4, 2)); w.settle(P(BURST, 4, 2)); CHECK(w.k == k);
 	// Reset never re-rolls; re-roll is separate (§6.1)
@@ -271,8 +271,8 @@ static void testRouting() {
 	Engine e; Params p = P(BURST, 4, 2);
 	bool want[8] = {1, 1, 0, 0, 1, 1, 0, 0};
 	for (int i = 0; i < 8; i++) { e.gateRise(p, false); CHECK(e.routeA == want[i]); e.gateFall(p); }
-	// §10: P = 0 -> all B, P >= L -> all A, L = 1 -> uniform, whatever Phase and Stride do
-	for (Algo a : ALGOS) {
+	// §10: P = 0 -> all B, P >= S -> all A, S = 1 -> uniform, whatever Phase and Stride do
+	for (Pattern a : PATTERNS) {
 		Engine z, f, one;
 		for (int i = 0; i < 20; i++) {
 			z.gateRise(P(a, 7, 0, i % 7, 1 + i % 16), false); CHECK(!z.routeA); z.gateFall(P(a, 7, 0));
@@ -284,7 +284,7 @@ static void testRouting() {
 	Engine l; Params all = P(BURST, 4, 4), none = P(BURST, 4, 0);
 	l.gateRise(all, false); CHECK(l.routeA);
 	l.settle(none); CHECK(l.routeA);                       // held: unchanged
-	l.settle(P(BURST, 4, 4, 0, 1, true)); CHECK(l.routeA); // INV while held: unchanged
+	l.settle(P(BURST, 4, 4, 0, 1, true)); CHECK(l.routeA); // FLIP while held: unchanged
 	l.gateFall(none); CHECK(!l.routeA);                    // applied on the fall
 	// Gate low: changes apply at once (true switch for quiet / continuous signals)
 	l.settle(all); CHECK(l.routeA);
@@ -303,29 +303,29 @@ static void testRouting() {
 }
 
 static void testOutputs() {
-	// §5.2 table. routeA already includes the invert, so check through the engine.
-	auto route = [](OutMode out, bool invJack, bool passes) {
+	// §5.2 table. routeA already includes the swap, so check through the engine.
+	auto route = [](Route out, bool invJack, bool passes) {
 		Engine e; Params p = P(BURST, 1, passes ? 1 : 0);
-		p.invert = invertFor(out, invJack); e.settle(p);
+		p.swap = swapFor(out, invJack); e.settle(p);
 		return outputs(e.routeA, out);
 	};
 	for (int inv = 0; inv < 2; inv++)
 		for (int pass = 0; pass < 2; pass++) {
-			bool sense = pass != inv; // INV flips the pass/drop sense
-			Gates ab = route(OUT_AB, inv, pass), acc = route(OUT_ACC, inv, pass), ba = route(OUT_BA, inv, pass);
+			bool sense = pass != inv; // FLIP flips the pass/drop sense
+			Gates ab = route(ROUTE_SPLIT, inv, pass), acc = route(ROUTE_ACCENT, inv, pass), ba = route(ROUTE_SWAP, inv, pass);
 			CHECK(ab.a == sense && ab.b == !sense);   // A/B: exactly one
-			CHECK(acc.a == sense && acc.b);           // ACC: A = subset, B = every gate
-			CHECK(ba.a == !sense && ba.b == sense);   // B/A: swapped
+			CHECK(acc.a == sense && acc.b);           // Accent: A = subset, B = every gate
+			CHECK(ba.a == !sense && ba.b == sense);   // Swap: swapped
 		}
 }
 
 static void testStepLight() {
 	Engine e; Params p = P(BURST, 4, 1); // step 0 passes, steps 1-3 drop
-	Steps pat = pattern(p.algo, p.L, p.P, p.phase, e.rank);
+	Steps pat = pattern(p.pattern, p.S, p.P, p.phase, e.rank);
 	CHECK(stepLight(0, pat, p, e, true) == 1.f);       // armed: no blink yet
 	CHECK(stepLight(1, pat, p, e, true) == LED_DIM);
-	CHECK(stepLight(4, pat, p, e, true) == 0.f);       // beyond L
-	p.invert = true;                                    // INV / B/A: bright = goes to A
+	CHECK(stepLight(4, pat, p, e, true) == 0.f);       // beyond S
+	p.swap = true;                                    // FLIP / Swap: bright = goes to A
 	CHECK(stepLight(0, pat, p, e, true) == LED_DIM);
 	CHECK(stepLight(1, pat, p, e, true) == 1.f);
 	e.stepEvent(p); e.stepEvent(p);                     // now on step 1
@@ -347,7 +347,7 @@ static void testControls() {
 	};
 	// Plain knob moves set the primaries
 	{ Rig r; r.turnPls(0.3f); r.turnLen(0.6f);
-	  CHECK(std::fabs(r.c.plsStored - 0.3f) < 1e-5f && std::fabs(r.c.lenStored - 0.6f) < 1e-5f && r.resets == 0); }
+	  CHECK(std::fabs(r.c.plsStored - 0.3f) < 1e-5f && std::fabs(r.c.stepsStored - 0.6f) < 1e-5f && r.resets == 0); }
 	// Short press: reset fires on release, not on press
 	{ Rig r; r.run(0.1f, true); CHECK(r.resets == 0); r.run(0.01f, false); CHECK(r.resets == 1); }
 	// 1.9 s is still a short press
@@ -358,10 +358,10 @@ static void testControls() {
 	  r.run(0.1f, true); CHECK(!r.c.latched && !r.c.shift(false));
 	  r.run(0.1f, false); CHECK(!r.c.latched && r.resets == 0);
 	  r.run(0.1f, true); r.run(0.1f, false); CHECK(r.resets == 1); } // and the next short press resets again
-	// Hold + turn LENGTH: Phase moves relatively, Length frozen, release: no reset, no latch even after 2 s
+	// Hold + turn STEPS: Phase moves relatively, Steps frozen, release: no reset, no latch even after 2 s
 	{ Rig r; r.run(0.2f, true); r.turnLen(0.75f); r.run(2.5f, true);
 	  CHECK(std::fabs(r.c.phaseFrac - 0.75f) < 1e-4f); // 1.0 - 0.25 wraps to 0.75
-	  CHECK(r.c.lenStored == 1.f && r.c.catchLen && !r.c.latched);
+	  CHECK(r.c.stepsStored == 1.f && r.c.catchSteps && !r.c.latched);
 	  r.run(0.1f, false); CHECK(r.resets == 0); }
 	// Hold + turn PULSES: Stride moves relatively and clamps; Pulses frozen
 	{ Rig r; r.run(0.1f, true); r.turnPls(0.8f); CHECK(std::fabs(r.c.strideNorm - 0.3f) < 1e-4f && r.c.plsStored == 0.5f);
@@ -369,7 +369,7 @@ static void testControls() {
 	  r.run(0.1f, false); CHECK(r.resets == 0 && r.c.catchPls); }
 	// Keyboard Shift acts as Shift; releasing it never resets
 	{ Rig r; r.kbd = true; r.turnLen(0.9f); r.kbd = false; r.run(0.1f, false);
-	  CHECK(std::fabs(r.c.phaseFrac - 0.9f) < 1e-4f && r.c.lenStored == 1.f && r.resets == 0); }
+	  CHECK(std::fabs(r.c.phaseFrac - 0.9f) < 1e-4f && r.c.stepsStored == 1.f && r.resets == 0); }
 	// Latched Shift edits too
 	{ Rig r; r.run(2.1f, true); r.run(0.1f, false); r.turnPls(0.7f); CHECK(std::fabs(r.c.strideNorm - 0.2f) < 1e-4f && r.c.plsStored == 0.5f); }
 	// Catch-up: knob does nothing until it passes the stored value, then takes over (both knobs)
@@ -378,8 +378,8 @@ static void testControls() {
 	  r.turnPls(0.6f); CHECK(!r.c.catchPls);                         // passed it
 	  r.turnPls(0.65f); CHECK(std::fabs(r.c.plsStored - 0.65f) < 1e-5f); }
 	{ Rig r; r.kbd = true; r.turnLen(0.5f); r.kbd = false;   // knob 0.5, stored 1.0
-	  r.turnLen(0.3f); CHECK(r.c.lenStored == 1.f && r.c.catchLen);  // moving away: nothing
-	  r.turnLen(0.985f); CHECK(!r.c.catchLen && std::fabs(r.c.lenStored - 0.985f) < 1e-5f); } // within 2%
+	  r.turnLen(0.3f); CHECK(r.c.stepsStored == 1.f && r.c.catchSteps);  // moving away: nothing
+	  r.turnLen(0.985f); CHECK(!r.c.catchSteps && std::fabs(r.c.stepsStored - 0.985f) < 1e-5f); } // within 2%
 	// sync() (Initialize / Randomize) drops catch-up and follows the knobs
 	{ Rig r; r.kbd = true; r.turnPls(0.1f); r.kbd = false; r.c.sync(0.1f, 1.f); CHECK(!r.c.catchPls && r.c.plsStored == 0.1f); }
 	// Context menu: setLatched turns Shift on and off without a reset, even mid-press
@@ -416,7 +416,7 @@ static void testDelayLine() {
 		if (!gateNow && gateWas) e.gateFall(p);
 		gateWas = gateNow;
 		e.settle(p);
-		Gates o = outputs(e.routeA, OUT_AB);
+		Gates o = outputs(e.routeA, ROUTE_SPLIT);
 		aHigh += o.a && gate > 0.f; bHigh += o.b && gate > 0.f;
 	}
 	CHECK(aHigh == 0 && bHigh == 48);
