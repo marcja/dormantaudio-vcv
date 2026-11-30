@@ -6,11 +6,9 @@
   "brand": "Dormant Audio",
   "author": "Marc Jacobs",
   "authorEmail": "dormantaudio@marcja.com",
-  "authorUrl": "",
   "pluginUrl": "https://github.com/marcja/dormantaudio-vcv",
   "manualUrl": "https://github.com/marcja/dormantaudio-vcv#readme",
   "sourceUrl": "https://github.com/marcja/dormantaudio-vcv",
-  "donateUrl": "",
   "changelogUrl": "https://github.com/marcja/dormantaudio-vcv/blob/main/CHANGELOG.md",
   "modules": [
     {

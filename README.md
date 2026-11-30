@@ -50,4 +50,8 @@ Module slugs must never change once released, because saved patches refer to the
 
 ## License
 
-Code: MIT (see [LICENSE](LICENSE)). Fonts in `tools/fonts/`: SIL Open Font License. The Moire jack, knob and toggle art is adapted from VCV Rack's component library (CC BY-NC 4.0).
+Code: MIT (see [LICENSE](LICENSE)). Fonts in `tools/fonts/`: SIL Open Font License. The Moire jack, knob and toggle art is adapted from VCV Rack's component library (CC BY-NC 4.0); [LICENSE-art.md](LICENSE-art.md) lists those files.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues privately, as described in [SECURITY.md](SECURITY.md).

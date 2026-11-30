@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and patch ideas
+    url: https://github.com/marcja/dormantaudio-vcv/discussions
+    about: Ask how a module works or share a patch.
+  - name: Security issue
+    url: https://github.com/marcja/dormantaudio-vcv/security/advisories/new
+    about: Report privately, not as a public issue.
