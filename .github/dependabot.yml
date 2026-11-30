@@ -1,0 +1,13 @@
+# Keeps the SHA-pinned GitHub Actions current. The repo has no other package manifests.
+# The Rack SDK version (RACK_SDK_VERSION in .github/workflows/build.yml) is bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
