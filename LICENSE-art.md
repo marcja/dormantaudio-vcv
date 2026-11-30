@@ -12,8 +12,8 @@ They were recoloured, scaled, or had their nut turned by `tools/Moire/panel.py`.
 | --- | --- |
 | `res/Moire/Jack_0.svg`, `Jack_1.svg` | `PJ301M-dark.svg` |
 | `res/Moire/Jack_2.svg` to `Jack_7.svg` | `PJ301M.svg` |
-| `res/Moire/KnobBg_0.svg`, `KnobBg_1.svg` | `BefacoTinyKnobWhite_bg.svg` |
-| `res/Moire/KnobPointer.svg` | `BefacoTinyPointBlack.svg` |
+| `res/Moire/KnobBg_0.svg`, `KnobBg_1.svg`, `KnobBgShift_0.svg`, `KnobBgShift_1.svg` | `BefacoTinyKnobWhite_bg.svg` |
+| `res/Moire/KnobPointer.svg`, `KnobPointerShift.svg` | `BefacoTinyPointBlack.svg` |
 | `res/Moire/ChromeSwitch0_0.svg` to `ChromeSwitch1_2.svg` | `BefacoSwitch_0.svg` to `BefacoSwitch_2.svg` |
 
 The unmodified source files are in `tools/Moire/vendor/` (from VCVRack/Rack `v2.6.6`), under the same license.

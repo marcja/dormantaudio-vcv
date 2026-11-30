@@ -16,7 +16,9 @@ static const Pattern PATTERNS[] = {BURST, EUCLID, RANDOM};
 
 static void testMapping() {
 	CHECK(stepsFrom(0.f) == 1 && stepsFrom(1.f) == 16 && stepsFrom(2.f) == 16 && stepsFrom(-1.f) == 1);
-	CHECK(strideFrom(0.f) == 1 && strideFrom(1.f) == 16);
+	CHECK(strideFrom(1.f) == 1 && strideFrom(16.f) == 16 && strideFrom(3.4f) == 3 && strideFrom(0.f) == 1 && strideFrom(20.f) == 16);
+	// Route values are the ROUTE switch positions, left to right
+	CHECK(ROUTE_ACCENT == 0 && ROUTE_SPLIT == 1 && ROUTE_SWAP == 2 && BURST == 0 && EUCLID == 1 && RANDOM == 2);
 	CHECK(pulsesFrom(1.f, 0.f, 16) == 16);
 	CHECK(pulsesFrom(1.f, 0.f, 5) == 5);        // clamped to S
 	CHECK(pulsesFrom(0.5f, 0.f, 16) == 8);
@@ -286,68 +288,47 @@ static void testStepLight() {
 	CHECK(stepLight(1, pat, p, e, false) == 1.f);
 }
 
-static void testControls() {
-	const float dt = 1.f / 1000.f; // 1 kHz control rate is plenty for these tests
+static void testResetButton() {
 	struct Rig {
-		Controls c; float pls = 0.5f, len = 1.f; bool kbd = false; int resets = 0;
-		Rig() { c.sync(pls, len); }
-		void run(float seconds, bool button) {
-			for (int i = 0; i < (int)(seconds * 1000.f + 0.5f); i++) resets += c.process(1.f / 1000.f, button, kbd, pls, len);
+		ResetButton b; int resets = 0, toggles = 0;
+		void run(float seconds, bool down) {
+			for (int i = 0; i < (int)(seconds * 1000.f + 0.5f); i++) {
+				ResetButton::Event e = b.process(1.f / 1000.f, down);
+				resets += e.reset; toggles += e.toggleShift;
+			}
 		}
-		void turnPls(float to) { int n = 20; float from = pls; for (int i = 1; i <= n; i++) { pls = from + (to - from) * i / n; run(0.001f, c.down); } }
-		void turnLen(float to) { int n = 20; float from = len; for (int i = 1; i <= n; i++) { len = from + (to - from) * i / n; run(0.001f, c.down); } }
 	};
-	// Plain knob moves set the primaries
-	{ Rig r; r.turnPls(0.3f); r.turnLen(0.6f);
-	  CHECK(std::fabs(r.c.plsStored - 0.3f) < 1e-5f && std::fabs(r.c.stepsStored - 0.6f) < 1e-5f && r.resets == 0); }
 	// Short press: reset fires on release, not on press
-	{ Rig r; r.run(0.1f, true); CHECK(r.resets == 0); r.run(0.01f, false); CHECK(r.resets == 1); }
+	{ Rig r; r.run(0.1f, true); CHECK(r.resets == 0 && r.b.holding()); r.run(0.01f, false); CHECK(r.resets == 1 && r.toggles == 0); }
 	// 1.9 s is still a short press
-	{ Rig r; r.run(1.9f, true); CHECK(!r.c.latched); r.run(0.01f, false); CHECK(r.resets == 1); }
-	// Hold 2 s: Shift latches, release does not reset; next press exits, also without reset
-	{ Rig r; r.run(2.1f, true); CHECK(r.c.latched && r.c.shift(false));
-	  r.run(0.5f, false); CHECK(r.c.latched && r.resets == 0);
-	  r.run(0.1f, true); CHECK(!r.c.latched && !r.c.shift(false));
-	  r.run(0.1f, false); CHECK(!r.c.latched && r.resets == 0);
-	  r.run(0.1f, true); r.run(0.1f, false); CHECK(r.resets == 1); } // and the next short press resets again
-	// Hold + turn STEPS: Phase moves relatively, Steps frozen, release: no reset, no latch even after 2 s
-	{ Rig r; r.run(0.2f, true); r.turnLen(0.75f); r.run(2.5f, true);
-	  CHECK(std::fabs(r.c.phaseFrac - 0.75f) < 1e-4f); // 1.0 - 0.25 wraps to 0.75
-	  CHECK(r.c.stepsStored == 1.f && r.c.catchSteps && !r.c.latched);
-	  r.run(0.1f, false); CHECK(r.resets == 0); }
-	// Hold + turn PULSES: Stride moves relatively and clamps; Pulses frozen
-	{ Rig r; r.run(0.1f, true); r.turnPls(0.8f); CHECK(std::fabs(r.c.strideNorm - 0.3f) < 1e-4f && r.c.plsStored == 0.5f);
-	  r.turnPls(0.f); CHECK(r.c.strideNorm == 0.f); // clamps at stride 1
-	  r.run(0.1f, false); CHECK(r.resets == 0 && r.c.catchPls); }
-	// Keyboard Shift acts as Shift; releasing it never resets
-	{ Rig r; r.kbd = true; r.turnLen(0.9f); r.kbd = false; r.run(0.1f, false);
-	  CHECK(std::fabs(r.c.phaseFrac - 0.9f) < 1e-4f && r.c.stepsStored == 1.f && r.resets == 0); }
-	// Latched Shift edits too
-	{ Rig r; r.run(2.1f, true); r.run(0.1f, false); r.turnPls(0.7f); CHECK(std::fabs(r.c.strideNorm - 0.2f) < 1e-4f && r.c.plsStored == 0.5f); }
-	// Catch-up: knob does nothing until it passes the stored value, then takes over (both knobs)
-	{ Rig r; r.kbd = true; r.turnPls(0.2f); r.kbd = false;   // knob now 0.2, stored 0.5
-	  r.turnPls(0.4f); CHECK(r.c.plsStored == 0.5f && r.c.catchPls); // moving toward it: nothing
-	  r.turnPls(0.6f); CHECK(!r.c.catchPls);                         // passed it
-	  r.turnPls(0.65f); CHECK(std::fabs(r.c.plsStored - 0.65f) < 1e-5f); }
-	{ Rig r; r.kbd = true; r.turnLen(0.5f); r.kbd = false;   // knob 0.5, stored 1.0
-	  r.turnLen(0.3f); CHECK(r.c.stepsStored == 1.f && r.c.catchSteps);  // moving away: nothing
-	  r.turnLen(0.985f); CHECK(!r.c.catchSteps && std::fabs(r.c.stepsStored - 0.985f) < 1e-5f); } // within 2%
-	// sync() (Initialize / Randomize) drops catch-up and follows the knobs
-	{ Rig r; r.kbd = true; r.turnPls(0.1f); r.kbd = false; r.c.sync(0.1f, 1.f); CHECK(!r.c.catchPls && r.c.plsStored == 0.1f); }
-	// Context menu: setLatched turns Shift on and off without a reset, even mid-press
-	{ Rig r; r.c.setLatched(true); r.run(0.1f, false); CHECK(r.c.latched && r.c.shift(false) && r.resets == 0);
-	  r.c.setLatched(false); r.run(0.1f, false); CHECK(!r.c.latched && r.resets == 0);
-	  r.run(0.1f, true); r.c.setLatched(true); r.run(0.1f, false); CHECK(r.c.latched && r.resets == 0);
-	  r.run(0.1f, true); r.run(0.1f, false); CHECK(!r.c.latched && r.resets == 0); } // a press still exits a latch
-	// First process after load only records positions: no jump, no Shift edit
-	{ Controls c; c.plsStored = 0.7f; c.catchPls = true; c.process(dt, false, false, 0.2f, 1.f);
-	  CHECK(c.plsStored == 0.7f && c.catchPls && c.strideNorm == 0.f); }
+	{ Rig r; r.run(1.9f, true); CHECK(r.toggles == 0); r.run(0.01f, false); CHECK(r.resets == 1); }
+	// Hold 2 s: Shift toggles while still held, once; the release does not reset
+	{ Rig r; r.run(2.1f, true); CHECK(r.toggles == 1 && !r.b.holding()); r.run(3.f, true); CHECK(r.toggles == 1);
+	  r.run(0.1f, false); CHECK(r.resets == 0);
+	  // A short press always resets, whatever the Shift state; another long press toggles back
+	  r.run(0.1f, true); r.run(0.1f, false); CHECK(r.resets == 1 && r.toggles == 1);
+	  r.run(2.1f, true); r.run(0.1f, false); CHECK(r.resets == 1 && r.toggles == 2); }
 }
 
 static void testDelayLine() {
-	DelayLine d; d.setSampleRate(48000.f);
+	DelayLine d; d.setTime(0.002f, 48000.f);
 	CHECK(d.n == 96);
-	DelayLine hi; hi.setSampleRate(768000.f); CHECK(hi.n == 1536);
+	DelayLine hi; hi.setTime(0.002f, 768000.f); CHECK(hi.n == 1536);
+	DelayLine one; one.setTime(0.001f, 48000.f); CHECK(one.n == 48);
+	DelayLine tiny; tiny.setTime(0.001f, 100.f); CHECK(tiny.n == 1);      // at least one sample when on
+	DelayLine big; big.setTime(0.01f, 768000.f); CHECK(big.n == DelayLine::MAX);
+	// Off: no delay at all
+	DelayLine off; off.setTime(0.f, 48000.f); CHECK(off.n == 0);
+	for (int i = 0; i < 10; i++) CHECK(off.process((float)i) == (float)i);
+	// fill(): the delayed copy holds that level, then the input follows n samples later (no replayed edge)
+	{ DelayLine f; f.setTime(0.001f, 48000.f);
+	  for (int i = 0; i < 100; i++) f.process(i >= 20 && i < 30 ? 5.f : 0.f); // an edge already seen undelayed
+	  f.fill(0.f); int highs = 0;
+	  for (int i = 0; i < 48; i++) highs += f.process(0.f) > 0.f;
+	  CHECK(highs == 0);
+	  f.fill(5.f); bool allHigh = true;                                      // entering clock mode with a gate held
+	  for (int i = 0; i < 48; i++) allHigh &= f.process(0.f) == 5.f;
+	  CHECK(allHigh && f.process(0.f) == 0.f); }
 	// A 1 ms trigger survives intact, 2 ms late
 	int firstHigh = -1, highCount = 0;
 	for (int i = 0; i < 500; i++) {
@@ -356,7 +337,7 @@ static void testDelayLine() {
 	}
 	CHECK(firstHigh == 196 && highCount == 48);
 	// Clock mode: a CLK 1.5 ms after the GATE is still processed first
-	DelayLine g; g.setSampleRate(48000.f);
+	DelayLine g; g.setTime(0.002f, 48000.f);
 	Engine e; Params p = P(BURST, 2, 1); // steps: A B
 	bool gateWas = false; int aHigh = 0, bHigh = 0;
 	for (int i = 0; i < 2000; i++) {
@@ -384,7 +365,7 @@ int main(int argc, char** argv) {
 	testRouting();
 	testOutputs();
 	testStepLight();
-	testControls();
+	testResetButton();
 	testDelayLine();
 	testGolden(argc > 1 ? argv[1] : "test/Moire/golden.txt");
 	std::printf("%d checks, %d failures\n", checks, failures);

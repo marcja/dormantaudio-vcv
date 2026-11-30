@@ -9,16 +9,13 @@ namespace {
 static constexpr float TH_ON = 0.4f, TH_OFF = 0.2f;    // GATE and CLK: low, so quiet velocity gates count (SPEC §2)
 static constexpr float CTL_ON = 1.f, CTL_OFF = 0.1f;    // RESET and FLIP: Rack's standard trigger thresholds
 
-// 3-position switches: value 2 draws the lever left, 0 right.
+// 3-position switches: value 0 is the lever left, as listed in the right-click menu and on the panel.
 // PATTERN left to right: Burst, Euclid, Random. ROUTE left to right: Accent, Split (centre, default), Swap.
-static moire::Pattern patternFrom(float v) { return (moire::Pattern)(2 - (int)std::round(v)); }
-static moire::Route routeFrom(float v) {
-	static const moire::Route byValue[3] = {moire::ROUTE_SWAP, moire::ROUTE_SPLIT, moire::ROUTE_ACCENT};
-	return byValue[clamp((int)std::round(v), 0, 2)];
-}
+static moire::Pattern patternFrom(float v) { return (moire::Pattern)clamp((int)std::round(v), 0, 2); }
+static moire::Route routeFrom(float v) { return (moire::Route)clamp((int)std::round(v), 0, 2); }
 
-// Tooltips show the effective values (stored value + CV), defined after Moire.
-// The right-click value box shows the knob's count as a whole number (the knob itself stays continuous).
+// Tooltips show the effective values (knob + CV), published by the module (defined after Moire).
+// The right-click value box shows the knob's own count as a whole number (the knob itself stays continuous).
 struct CountQuantity : ParamQuantity {
 	std::string getDisplayValueString() override { return string::f("%d", (int)std::round(getDisplayValue())); }
 };
@@ -29,26 +26,47 @@ struct PulsesQuantity : CountQuantity {
 	void setDisplayValue(float v) override;
 };
 struct StepsQuantity : CountQuantity { std::string getString() override; };
+struct StrideQuantity : CountQuantity { std::string getString() override; };
+// Phase is stored as a fraction of a cycle (SPEC §3); the value box shows and takes it in steps at the current length.
+struct PhaseQuantity : ParamQuantity {
+	std::string getString() override;
+	float steps();
+	float getDisplayValue() override { return getValue() * steps(); }
+	void setDisplayValue(float v) override;
+	std::string getDisplayValueString() override { return string::f("%d", (int)std::floor(getDisplayValue() + 1e-4f)); }
+};
 
 struct Moire : Module {
-	enum ParamId { PULSES_PARAM, STEPS_PARAM, PATTERN_PARAM, ROUTE_PARAM, RESET_PARAM, PARAMS_LEN };
+	// Ids are saved in patches: append only.
+	enum ParamId { PULSES_PARAM, STEPS_PARAM, PATTERN_PARAM, ROUTE_PARAM, RESET_PARAM, STRIDE_PARAM, PHASE_PARAM, PARAMS_LEN };
 	enum InputId { GATE_INPUT, CLOCK_INPUT, RESET_INPUT, FLIP_INPUT, PULSES_INPUT, PHASE_INPUT, INPUTS_LEN };
 	enum OutputId { A_OUTPUT, B_OUTPUT, OUTPUTS_LEN };
 	enum LightId { ENUMS(STEP_LIGHT, 16), A_LIGHT, B_LIGHT, CYCLE_LIGHT, LIGHTS_LEN };
 
+	static constexpr int DATA_VERSION = 1;
+
 	moire::Engine eng;
-	moire::Controls ctl;
+	moire::ResetButton button;
 	moire::DelayLine delay;
-	moire::Params cur;               // last resolved params, read by the tooltips
 	dsp::SchmittTrigger gateT, clkT, rstT, flipT;
-	std::atomic<bool> kbdShift{false}; // keyboard Shift held while dragging a knob (§6.3)
+	bool wasClockMode = false;
+
+	// Shift: PULSES and STEPS are swapped for the STRIDE and PHASE knobs (§6.3). Not saved: a patch always opens
+	// with Shift off. Written on the audio thread, read by the widget.
+	std::atomic<bool> shiftOn{false};
 
 	// Context-menu options (saved with the patch)
-	bool pulsesRelative = false; // PULSES spans 0..Steps instead of 0..16 (§3)
-	bool resetRerolls = false;   // in RANDOM, a reset also re-rolls the ranking (§6.1)
+	bool pulsesRelative = false;   // PULSES spans 0..Steps instead of 0..16 (§3)
+	bool resetRerolls = false;     // in RANDOM, a reset also re-rolls the ranking (§6.1)
+	std::atomic<int> alignMode{1}; // clock/gate alignment: 0 off, 1 = 1 ms, 2 = 2 ms (§4.2)
+	int alignApplied = -1;         // audio thread: the setting and rate the delay line was last set for
+	float alignRate = 0.f;
 	// Requests from the UI thread, applied at the start of process()
 	std::atomic<bool> rerollRequest{false};
 	std::atomic<int> shiftRequest{-1}; // -1 none, 0 off, 1 on
+
+	// Effective values for the tooltips, published from the audio thread every light update.
+	std::atomic<int> uiP{8}, uiS{16}, uiStride{1}, uiPhase{0};
 
 	// lights
 	dsp::ClockDivider lightDiv;
@@ -62,9 +80,12 @@ struct Moire : Module {
 		// Display units are the knob's own count, so typing a value sets the knob as expected.
 		configParam<PulsesQuantity>(PULSES_PARAM, 0.f, 1.f, 0.5f, "Pulses", "", 0.f, 16.f);
 		configParam<StepsQuantity>(STEPS_PARAM, 0.f, 1.f, 1.f, "Steps", "", 0.f, 15.f, 1.f);
-		configSwitch(PATTERN_PARAM, 0.f, 2.f, 1.f, "Pattern", {"Random", "Euclid", "Burst"});
-		configSwitch(ROUTE_PARAM, 0.f, 2.f, 1.f, "Route", {"Swap (B/A)", "Split (A/B)", "Accent (B gets every gate)"});
-		configButton(RESET_PARAM, "Reset (hold 2 s: Shift)");
+		configParam<StrideQuantity>(STRIDE_PARAM, 1.f, 16.f, 1.f, "Stride");
+		paramQuantities[STRIDE_PARAM]->snapEnabled = true;
+		configParam<PhaseQuantity>(PHASE_PARAM, 0.f, 1.f, 0.f, "Phase");
+		configSwitch(PATTERN_PARAM, 0.f, 2.f, 1.f, "Pattern", {"Burst", "Euclid", "Random"});
+		configSwitch(ROUTE_PARAM, 0.f, 2.f, 1.f, "Route", {"Accent (B gets every gate)", "Split (A/B)", "Swap (B/A)"});
+		configButton(RESET_PARAM, "Reset (hold 2 s: Shift on/off)");
 		configInput(GATE_INPUT, "Gate");
 		configInput(CLOCK_INPUT, "Clock (normalled to Gate; patched alone, its pulses are routed to A/B)");
 		configInput(RESET_INPUT, "Reset");
@@ -73,54 +94,54 @@ struct Moire : Module {
 		configInput(PHASE_INPUT, "Phase CV");
 		configOutput(A_OUTPUT, "A (pattern steps)");
 		configOutput(B_OUTPUT, "B (the other steps; every gate in Accent)");
-		configBypass(GATE_INPUT, A_OUTPUT);
+		configBypass(GATE_INPUT, A_OUTPUT); // documentation only: processBypass() below does the routing
+		for (int i = 0; i < 16; i++) configLight(STEP_LIGHT + i, string::f("Step %d", i + 1));
+		configLight(A_LIGHT, "A output");
+		configLight(B_LIGHT, "B output");
+		configLight(CYCLE_LIGHT, "Cycle start / Shift");
 
-		ctl.sync(0.5f, 1.f);
 		eng.rank = moire::newRank([] { return random::uniform(); });
-		delay.setSampleRate(APP->engine->getSampleRate());
 		lightDiv.setDivision(64);
 	}
 
-	void onSampleRateChange(const SampleRateChangeEvent& e) override { delay.setSampleRate(e.sampleRate); }
-
-	// Initialize: knobs/switches back to default (Rack), stored values follow them, power-on state,
-	// fresh ranking.
+	// Initialize: knobs and switches back to default (Rack), power-on state, fresh ranking, menu options to default.
 	void onReset(const ResetEvent& e) override {
 		Module::onReset(e);
-		ctl = moire::Controls{};
-		ctl.sync(params[PULSES_PARAM].getValue(), params[STEPS_PARAM].getValue());
 		eng = moire::Engine{};
 		eng.rank = moire::newRank([] { return random::uniform(); });
+		button = moire::ResetButton{};
+		gateT.reset(); clkT.reset(); rstT.reset(); flipT.reset();
+		delay.clear();
+		wasClockMode = false;
+		shiftOn = false;
 		pulsesRelative = resetRerolls = false;
+		alignMode = 1;
 	}
 
-	// Randomize: Rack moves the knobs; the stored values jump to them (no catch-up). New random ranking too.
+	// Randomize: Rack moves the knobs (Stride and Phase too). New random ranking too.
 	void onRandomize(const RandomizeEvent& e) override {
 		Module::onRandomize(e);
-		ctl.sync(params[PULSES_PARAM].getValue(), params[STEPS_PARAM].getValue());
 		rerollRequest = true;
 	}
 
-	// Knob and switch positions are saved by Rack. Here: what the knobs don't show (SPEC §9).
-	// The cycle position is not saved, so a loaded patch starts with reset armed (§10).
+	// Knobs and switches (Stride and Phase included) are saved by Rack. Here: what they don't show (SPEC §9).
+	// The cycle position and Shift are not saved, so a loaded patch starts with reset armed and Shift off (§10).
 	json_t* dataToJson() override {
 		json_t* root = json_object();
+		json_object_set_new(root, "dataVersion", json_integer(DATA_VERSION));
 		json_t* rank = json_array();
 		for (uint8_t v : eng.rank) json_array_append_new(rank, json_integer(v));
 		json_object_set_new(root, "rank", rank);
-		json_object_set_new(root, "pulses", json_real(ctl.plsStored));
-		json_object_set_new(root, "steps", json_real(ctl.stepsStored));
-		json_object_set_new(root, "phase", json_real(ctl.phaseFrac));
-		json_object_set_new(root, "stride", json_real(ctl.strideNorm));
-		json_object_set_new(root, "catchPulses", json_boolean(ctl.catchPls));
-		json_object_set_new(root, "catchSteps", json_boolean(ctl.catchSteps));
-		json_object_set_new(root, "shiftLatched", json_boolean(ctl.latched));
 		json_object_set_new(root, "pulsesRelative", json_boolean(pulsesRelative));
 		json_object_set_new(root, "resetRerolls", json_boolean(resetRerolls));
+		json_object_set_new(root, "align", json_integer(alignMode));
 		return root;
 	}
 
+	// Missing keys keep their current values. Branch on the version here when the format changes.
 	void dataFromJson(json_t* root) override {
+		int version = (int)json_integer_value(json_object_get(root, "dataVersion")); // 0 if missing
+		(void)version;
 		json_t* rank = json_object_get(root, "rank");
 		if (json_array_size(rank) == moire::MAX_LEN) {
 			moire::Rank r;
@@ -132,59 +153,60 @@ struct Moire : Module {
 			}
 			if (ok && moire::isRank(r)) eng.rank = r; // otherwise keep the fresh random ranking
 		}
-		auto num = [&](const char* key, float& out) {
-			if (json_t* j = json_object_get(root, key)) out = moire::clamp01((float)json_number_value(j));
-		};
 		auto flag = [&](const char* key, bool& out) {
 			if (json_t* j = json_object_get(root, key)) out = json_is_true(j);
 		};
-		num("pulses", ctl.plsStored);
-		num("steps", ctl.stepsStored);
-		num("phase", ctl.phaseFrac);
-		num("stride", ctl.strideNorm);
-		flag("catchPulses", ctl.catchPls);
-		flag("catchSteps", ctl.catchSteps);
-		flag("shiftLatched", ctl.latched);
 		flag("pulsesRelative", pulsesRelative);
 		flag("resetRerolls", resetRerolls);
-		ctl.primed = false; // first process() records the loaded knob positions, so loading isn't a turn
+		if (json_t* j = json_object_get(root, "align")) alignMode = clamp((int)json_integer_value(j), 0, 2);
 	}
 
 	moire::Params resolve(moire::Route out, bool flipHigh) {
 		moire::Params p;
 		p.pattern = patternFrom(params[PATTERN_PARAM].getValue());
-		p.S = moire::stepsFrom(ctl.stepsStored);
-		p.P = moire::pulsesFrom(ctl.plsStored, inputs[PULSES_INPUT].getVoltage(), p.S, pulsesRelative);
-		p.phase = moire::phaseFrom(ctl.phaseFrac, inputs[PHASE_INPUT].getVoltage(), p.S);
-		p.stride = moire::strideFrom(ctl.strideNorm);
+		p.S = moire::stepsFrom(params[STEPS_PARAM].getValue());
+		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getVoltage(), p.S, pulsesRelative);
+		p.phase = moire::phaseFrom(params[PHASE_PARAM].getValue(), inputs[PHASE_INPUT].getVoltage(), p.S);
+		p.stride = moire::strideFrom(params[STRIDE_PARAM].getValue());
 		p.swap = moire::swapFor(out, flipHigh);
 		return p;
+	}
+
+	void applyAlign(int mode, float sampleRate) {
+		static const float seconds[3] = {0.f, 0.001f, 0.002f};
+		delay.setTime(seconds[clamp(mode, 0, 2)], sampleRate);
+		alignApplied = mode;
+		alignRate = sampleRate;
 	}
 
 	void process(const ProcessArgs& args) override {
 		auto rng = [] { return random::uniform(); };
 		if (rerollRequest.exchange(false)) eng.reroll(rng);
 		int sr = shiftRequest.exchange(-1);
-		if (sr >= 0) ctl.setLatched(sr == 1);
+		if (sr >= 0) shiftOn = sr == 1;
+		int am = alignMode.load();
+		if (am != alignApplied || args.sampleRate != alignRate) applyAlign(am, args.sampleRate);
 		eng.elapse(args.sampleTime);
 
 		// CLK alone is the gate stream (gate generator, SPEC §4.4): plain gate mode on the clock.
 		bool gatePatched = inputs[GATE_INPUT].isConnected();
 		bool clockMode = gatePatched && inputs[CLOCK_INPUT].isConnected();
 		float gateIn = inputs[gatePatched ? GATE_INPUT : CLOCK_INPUT].getVoltage();
+		// Entering clock mode: the delayed copy would replay edges already seen undelayed, so hold the current level.
+		if (clockMode && !wasClockMode) delay.fill(gateIn);
+		wasClockMode = clockMode;
 		float delayed = delay.process(gateIn); // always fed, so it is never stale
 		float gate = clockMode ? delayed : gateIn;
 
-		bool buttonReset = ctl.process(args.sampleTime, params[RESET_PARAM].getValue() > 0.5f, kbdShift,
-		                               params[PULSES_PARAM].getValue(), params[STEPS_PARAM].getValue());
+		moire::ResetButton::Event be = button.process(args.sampleTime, params[RESET_PARAM].getValue() > 0.5f);
+		if (be.toggleShift) shiftOn = !shiftOn;
 		moire::Route out = routeFrom(params[ROUTE_PARAM].getValue());
 		flipT.process(inputs[FLIP_INPUT].getVoltage(), CTL_OFF, CTL_ON);
 		moire::Params p = resolve(out, flipT.isHigh());
-		cur = p;
 
 		// Order within a sample: reset, then CLK, then GATE (SPEC §4.2).
 		bool stepped = false, lateReset = false;
-		if (rstT.processEvent(inputs[RESET_INPUT].getVoltage(), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED || buttonReset) {
+		if (rstT.processEvent(inputs[RESET_INPUT].getVoltage(), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED || be.reset) {
 			if (resetRerolls && p.pattern == moire::RANDOM) eng.reroll(rng);
 			lateReset = eng.reset(p);
 		}
@@ -211,9 +233,23 @@ struct Moire : Module {
 		if (lightDiv.process()) updateLights(p, args.sampleTime * lightDiv.getDivision());
 	}
 
+	// Bypassed: every gate passes on A; B is silent (SPEC §10). GATE, or CLK when GATE is unpatched (gate generator).
+	// Rack's default processBypass can't express "GATE if patched, else CLK", so this replaces it.
+	void processBypass(const ProcessArgs& args) override {
+		Input& in = inputs[inputs[GATE_INPUT].isConnected() ? GATE_INPUT : CLOCK_INPUT];
+		int ch = in.getChannels();
+		for (int c = 0; c < ch; c++) outputs[A_OUTPUT].setVoltage(in.getVoltage(c), c);
+		outputs[A_OUTPUT].setChannels(ch); // B stays as Rack left it on bypass: silent
+	}
+
 	void updateLights(const moire::Params& p, float dt) {
 		time += dt;
 		bool blink160 = std::fmod(time, 0.32) < 0.16, blink220 = std::fmod(time, 0.44) < 0.22;
+
+		uiP.store(p.P, std::memory_order_relaxed);
+		uiS.store(p.S, std::memory_order_relaxed);
+		uiStride.store(p.stride, std::memory_order_relaxed);
+		uiPhase.store(p.phase, std::memory_order_relaxed);
 
 		moire::Steps pat = moire::pattern(p.pattern, p.S, p.P, p.phase, eng.rank);
 		for (int i = 0; i < 16; i++)
@@ -230,31 +266,25 @@ struct Moire : Module {
 		lights[A_LIGHT].setBrightness(pill(pillA, peakA));
 		lights[B_LIGHT].setBrightness(pill(pillB, peakB));
 
-		// Cycle LED: flash at position 0 > blink while Shift is latched > dim while Shift is held.
+		// Cycle LED: flash at position 0 > blink while Shift is on > dim while the button is held.
 		flashLeft = std::max(0.f, flashLeft - dt);
 		float c = flashLeft > 0.f ? 1.f
-		        : ctl.latched ? (blink220 ? 0.8f : 0.f)
-		        : (ctl.held || kbdShift) ? 0.3f : 0.f;
+		        : shiftOn ? (blink220 ? 0.8f : 0.f)
+		        : button.holding() ? 0.3f : 0.f;
 		lights[CYCLE_LIGHT].setBrightness(c);
 	}
 };
 
-static const char* CATCH_NOTE = " (turn past stored value)";
-
 std::string PulsesQuantity::getString() {
 	Moire* m = dynamic_cast<Moire*>(module);
 	if (!m) return ParamQuantity::getString();
-	int eff = moire::effectiveStride(m->cur.stride, m->cur.S);
-	std::string stride = eff == m->cur.stride ? string::f("%d", eff)
-	                                          : string::f("%d (acts as %d at %d steps)", m->cur.stride, eff, m->cur.S);
-	return string::f("Pulses: %d of %d · Shift: Stride %s%s", m->cur.P, m->cur.S, stride.c_str(),
-	                 m->ctl.catchPls ? CATCH_NOTE : "");
+	return string::f("Pulses: %d of %d", m->uiP.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed));
 }
 
 // In relative mode the knob's count runs 0..Steps, so the value box shows and takes that count.
 float PulsesQuantity::scale() {
 	Moire* m = dynamic_cast<Moire*>(module);
-	return m && m->pulsesRelative ? (float)m->cur.S : (float)moire::MAX_LEN;
+	return m && m->pulsesRelative ? (float)m->uiS.load(std::memory_order_relaxed) : (float)moire::MAX_LEN;
 }
 float PulsesQuantity::getDisplayValue() { return getValue() * scale(); }
 void PulsesQuantity::setDisplayValue(float v) { setValue(v / scale()); }
@@ -262,25 +292,36 @@ void PulsesQuantity::setDisplayValue(float v) { setValue(v / scale()); }
 std::string StepsQuantity::getString() {
 	Moire* m = dynamic_cast<Moire*>(module);
 	if (!m) return ParamQuantity::getString();
-	return string::f("Steps: %d · Shift: Phase %d%s", m->cur.S, m->cur.phase, m->ctl.catchSteps ? CATCH_NOTE : "");
+	return string::f("Steps: %d", m->uiS.load(std::memory_order_relaxed));
+}
+
+std::string StrideQuantity::getString() {
+	Moire* m = dynamic_cast<Moire*>(module);
+	if (!m) return ParamQuantity::getString();
+	int N = m->uiStride.load(std::memory_order_relaxed), S = m->uiS.load(std::memory_order_relaxed);
+	int eff = moire::effectiveStride(N, S);
+	return eff == N ? string::f("Stride: %d", N) : string::f("Stride: %d (acts as %d at %d steps)", N, eff, S);
+}
+
+float PhaseQuantity::steps() {
+	Moire* m = dynamic_cast<Moire*>(module);
+	return m ? (float)m->uiS.load(std::memory_order_relaxed) : (float)moire::MAX_LEN;
+}
+// Aim for the middle of the step, so φ = ⌊f·S⌋ gives back the typed count.
+void PhaseQuantity::setDisplayValue(float v) {
+	float S = steps();
+	int n = ((int)std::round(v) % (int)S + (int)S) % (int)S;
+	setValue((n + 0.5f) / S);
+}
+std::string PhaseQuantity::getString() {
+	Moire* m = dynamic_cast<Moire*>(module);
+	if (!m) return ParamQuantity::getString();
+	return string::f("Phase: %d of %d steps", m->uiPhase.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed));
 }
 
 static std::shared_ptr<window::Svg> art(const char* name) {
 	return Svg::load(asset::plugin(pluginInstance, std::string("res/Moire/") + name));
 }
-
-// Rack's Befaco tiny knob, reporting a held keyboard Shift while dragging (SPEC §6.3).
-// No smoothing, so every value change lands while the Shift flag is still correct.
-struct MoireKnob : BefacoTinyKnob {
-	MoireKnob() { smooth = false; }
-	void setShift(bool on) {
-		if (Moire* m = dynamic_cast<Moire*>(module)) m->kbdShift = on;
-	}
-	bool shiftKey() { return APP->window->getMods() & GLFW_MOD_SHIFT; }
-	void onDragStart(const DragStartEvent& e) override { setShift(shiftKey()); BefacoTinyKnob::onDragStart(e); }
-	void onDragMove(const DragMoveEvent& e) override { setShift(shiftKey()); BefacoTinyKnob::onDragMove(e); }
-	void onDragEnd(const DragEndEvent& e) override { BefacoTinyKnob::onDragEnd(e); setShift(false); }
-};
 
 // Each jack, knob and switch has its own art with the nut turned to its own angle (tools/Moire/panel.py), numbered N.
 template <int N>
@@ -288,15 +329,17 @@ struct Jack : SvgPort {
 	Jack() { setSvg(art(string::f("Jack_%d.svg", N).c_str())); }
 };
 
-template <int N>
-struct NutKnob : MoireKnob {
+// Rack's Befaco tiny knob with Moire's own back. Shift knobs (Stride, Phase) have an amber cap and sit on top of
+// PULSES and STEPS; MoireWidget::step() shows one of each pair (Iroi-style, SPEC §6.3).
+template <int N, bool SHIFT = false>
+struct NutKnob : BefacoTinyKnob {
 	NutKnob() {
-		setSvg(art("KnobPointer.svg"));
-		bg->setSvg(art(string::f("KnobBg_%d.svg", N).c_str()));
+		setSvg(art(SHIFT ? "KnobPointerShift.svg" : "KnobPointer.svg"));
+		bg->setSvg(art(string::f(SHIFT ? "KnobBgShift_%d.svg" : "KnobBg_%d.svg", N).c_str()));
 	}
 };
 
-// Chrome 3-position toggle (Rack's Befaco switch, recoloured, on its side). Frame index = value; value 2 = lever left.
+// Chrome 3-position toggle (Rack's Befaco switch, recoloured, on its side). Frame index = value; value 0 = lever left.
 template <int N>
 struct Toggle3 : SvgSwitch {
 	Toggle3() {
@@ -356,6 +399,19 @@ struct PillLight : ModuleLightWidget {
 		nvgFill(args.vg);
 		if (letter && letter->handle) window::svgDraw(args.vg, letter->handle);
 	}
+	// Rack's halo is round; this one is a rounded-rect glow that follows the pill (about 1.2 x its height around it).
+	void drawHalo(const DrawArgs& args) override {
+		float halo = settings::haloBrightness;
+		if (args.fb || halo == 0.f || color.a <= 0.f) return;
+		float pad = box.size.y * 1.2f;
+		NVGcolor ic = color;
+		ic.a *= halo;
+		NVGpaint paint = nvgBoxGradient(args.vg, 0, 0, box.size.x, box.size.y, box.size.y / 2, pad, ic, nvgRGBA(0, 0, 0, 0));
+		nvgBeginPath(args.vg);
+		nvgRect(args.vg, -pad, -pad, box.size.x + 2 * pad, box.size.y + 2 * pad);
+		nvgFillPaint(args.vg, paint);
+		nvgFill(args.vg);
+	}
 	// Rack adds lights onto what's below, so the lit window has the letter cut out of it.
 	void drawLight(const DrawArgs& args) override {
 		if (color.a <= 0.f || !lit || !lit->handle) return;
@@ -374,6 +430,8 @@ struct Pill : PillLight {
 };
 
 struct MoireWidget : ModuleWidget {
+	ParamWidget *pulsesKnob, *lengthKnob, *strideKnob, *phaseKnob;
+
 	MoireWidget(Moire* module) {
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/Moire/Moire.svg")));
@@ -397,23 +455,42 @@ struct MoireWidget : ModuleWidget {
 
 		addParam(createParamCentered<Toggle3<0>>(mm(SWITCH_X[0], SWITCH_Y), module, Moire::PATTERN_PARAM));
 		addParam(createParamCentered<Toggle3<1>>(mm(SWITCH_X[1], SWITCH_Y), module, Moire::ROUTE_PARAM));
-		addParam(createParamCentered<NutKnob<0>>(mm(KNOB_X[0], KNOB_Y[0]), module, Moire::PULSES_PARAM));
-		addParam(createParamCentered<NutKnob<1>>(mm(KNOB_X[1], KNOB_Y[1]), module, Moire::STEPS_PARAM));
+		pulsesKnob = createParamCentered<NutKnob<0>>(mm(KNOB_X[0], KNOB_Y[0]), module, Moire::PULSES_PARAM);
+		lengthKnob = createParamCentered<NutKnob<1>>(mm(KNOB_X[1], KNOB_Y[1]), module, Moire::STEPS_PARAM);
+		strideKnob = createParamCentered<NutKnob<0, true>>(mm(KNOB_X[0], KNOB_Y[0]), module, Moire::STRIDE_PARAM);
+		phaseKnob = createParamCentered<NutKnob<1, true>>(mm(KNOB_X[1], KNOB_Y[1]), module, Moire::PHASE_PARAM);
+		strideKnob->visible = phaseKnob->visible = false;
+		addParam(pulsesKnob);
+		addParam(lengthKnob);
+		addParam(strideKnob);
+		addParam(phaseKnob);
 		// RESET: dark ring with a grey edge; its cap is the cycle LED
 		addParam(createLightParamCentered<MoireButton>(mm(BUTTON_X, BUTTON_Y), module, Moire::RESET_PARAM, Moire::CYCLE_LIGHT));
+	}
+
+	// Shift on: the amber STRIDE and PHASE knobs replace PULSES and STEPS. Each knob always shows its own value.
+	void step() override {
+		Moire* m = getModule<Moire>();
+		bool shift = m && m->shiftOn.load(std::memory_order_relaxed);
+		pulsesKnob->visible = lengthKnob->visible = !shift;
+		strideKnob->visible = phaseKnob->visible = shift;
+		ModuleWidget::step();
 	}
 
 	void appendContextMenu(Menu* menu) override {
 		Moire* m = getModule<Moire>();
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createBoolMenuItem("Shift (knobs edit Stride and Phase)", "",
-			[=] { return m->ctl.latched; },
+		menu->addChild(createBoolMenuItem("Shift (knobs show Stride and Phase)", "",
+			[=] { return m->shiftOn.load(); },
 			[=](bool on) { m->shiftRequest = on ? 1 : 0; }));
 		menu->addChild(createMenuItem("Re-roll random pattern", "", [=] { m->rerollRequest = true; }));
 		menu->addChild(createBoolPtrMenuItem("Reset also re-rolls (Random)", "", &m->resetRerolls));
 		menu->addChild(createIndexSubmenuItem("Pulses range", {"0–16 (absolute)", "0–Steps (relative)"},
 			[=] { return m->pulsesRelative ? 1 : 0; },
 			[=](size_t i) { m->pulsesRelative = i == 1; }));
+		menu->addChild(createIndexSubmenuItem("Clock/gate alignment", {"Off", "1 ms", "2 ms (hardware)"},
+			[=] { return (size_t)m->alignMode.load(); },
+			[=](size_t i) { m->alignMode = (int)i; }));
 	}
 };
 
