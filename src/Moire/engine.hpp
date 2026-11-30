@@ -20,9 +20,10 @@ inline float wrap01(float x) { return x - std::floor(x); }
 // ---- control mapping: knob positions are 0..1, CV in volts, ±5 V = ± full range (§7) ----
 inline int lengthFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
 inline int strideFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
-// Absolute count 0..16, clamped to L, in every algorithm (§3).
-inline int pulsesFrom(float norm, float cv, int L) {
-	int p = (int)std::round(clamp01(norm + cv / 5.f) * MAX_LEN);
+// Absolute count 0..16, clamped to L, in every algorithm (§3). With `relative` (context-menu option), the full
+// knob and CV range spans 0..L instead, so there is no dead zone at short lengths.
+inline int pulsesFrom(float norm, float cv, int L, bool relative = false) {
+	int p = (int)std::round(clamp01(norm + cv / 5.f) * (relative ? L : MAX_LEN));
 	return p < L ? p : L;
 }
 // Phase is a fraction of a cycle; φ = ⌊f·L⌋. CV wraps (§3, §7).
@@ -74,6 +75,9 @@ inline Steps pattern(Algo algo, int L, int P, int phase, const Rank& rank) {
 
 inline int gcd(int a, int b) { return b ? gcd(b, a % b) : a; } // gcd(0, L) = L
 
+// Stride as it acts at length L: n = N mod L, and n = 0 plays the normal order like N = 1 (§3). For the tooltip.
+inline int effectiveStride(int stride, int L) { int n = stride % L; return n == 0 ? 1 : n; }
+
 // Stride with carry: cycle position k visits step (k·n + ⌊k·g/L⌋) mod L, n = N mod L, g = gcd(n, L).
 inline int visit(int k, int stride, int L) {
 	int n = stride % L, g = gcd(n, L);
@@ -100,6 +104,9 @@ inline Gates outputs(bool routeA, OutMode out) {
 	return out == OUT_ACC ? Gates{routeA, true} : Gates{routeA, !routeA};
 }
 
+// A reset this soon after a step event belongs to that step (late through a cable chain, SPEC §6.1).
+constexpr float LATE_RESET = 0.002f; // seconds
+
 struct Engine {
 	Rank rank = []{ Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }();
 	int k = -1;              // cycle position; -1 = no step played yet
@@ -107,6 +114,7 @@ struct Engine {
 	bool resetArmed = true;  // power-on: first step event is cycle position 0 (§10)
 	bool gateHigh = false;   // a detected gate is held, so routing is latched (§5.1)
 	bool routeA = false;     // current routing; starts on B like the prototype
+	float sinceStep = 1e9f;  // seconds since the last step event, for late resets
 
 	// Would a gate on the current step go to A?
 	bool target(const Params& p) const {
@@ -115,17 +123,32 @@ struct Engine {
 		return pass != p.invert;
 	}
 
-	// RST edge or button: arm, and re-roll in Random (§6.1).
-	template <class Rng>
-	void armReset(const Params& p, Rng&& rng) {
+	// Call once per sample (or block) with the elapsed time.
+	void elapse(float dt) { if (sinceStep < 1e9f) sinceStep += dt; }
+
+	// RST edge or button (§6.1). Normally arms, so the next step event is cycle position 0. A reset that arrives
+	// within LATE_RESET after a step event is applied to that step instead: it becomes position 0 now. A held gate
+	// keeps its routing (§5.1); the new step applies from its fall. Returns true for such a late reset.
+	bool reset(const Params& p) {
+		if (!resetArmed && k >= 0 && sinceStep <= LATE_RESET) {
+			k = 0;
+			step = visit(0, p.stride, p.L);
+			settle(p);
+			return true;
+		}
 		resetArmed = true;
-		if (p.algo == RANDOM) rank = newRank(rng);
+		return false;
 	}
+
+	// New random ranking (§6.1). Separate from reset; Moire.cpp decides when.
+	template <class Rng>
+	void reroll(Rng&& rng) { rank = newRank(rng); }
 
 	// A step event: GATE rise in gate mode, CLK rise in clock mode (§4.3).
 	void stepEvent(const Params& p) {
 		k = resetArmed ? 0 : ((k < 0 ? 0 : k) % p.L + 1) % p.L;
 		resetArmed = false;
+		sinceStep = 0.f;
 		step = visit(k, p.stride, p.L);
 		settle(p);
 	}
@@ -175,6 +198,13 @@ struct Controls {
 	float holdTime = 0.f;
 
 	bool shift(bool kbdShift) const { return held || latched || kbdShift; }
+
+	// Latch or release Shift directly (context menu). Never resets.
+	void setLatched(bool on) {
+		latched = on;
+		held = false;
+		exitPress = down; // a press still in progress must not reset on release
+	}
 
 	// Make stored values follow the knobs (Initialize, Randomize, first use).
 	void sync(float plsKnob, float lenKnob) {

@@ -23,6 +23,13 @@ static void testMapping() {
 	CHECK(pulsesFrom(0.5f, 5.f, 16) == 16);     // CV clamps at 16
 	CHECK(pulsesFrom(0.5f, -10.f, 16) == 0);    // ... and at 0
 	CHECK(pulsesFrom(0.f, 2.5f, 16) == 8);      // +2.5 V = half range
+	// Relative mode: the whole range spans 0..L
+	CHECK(pulsesFrom(0.5f, 0.f, 4, true) == 2 && pulsesFrom(1.f, 0.f, 4, true) == 4 && pulsesFrom(0.25f, 0.f, 4, true) == 1);
+	CHECK(pulsesFrom(0.f, 2.5f, 8, true) == 4 && pulsesFrom(0.5f, 5.f, 8, true) == 8 && pulsesFrom(0.5f, -5.f, 8, true) == 0);
+	CHECK(pulsesFrom(0.5f, 0.f, 16, true) == pulsesFrom(0.5f, 0.f, 16)); // same as absolute at L = 16
+	for (int L = 1; L <= 16; L++) CHECK(pulsesFrom(1.f, 0.f, L, true) == L && pulsesFrom(0.f, 0.f, L, true) == 0);
+	CHECK(effectiveStride(1, 8) == 1 && effectiveStride(9, 8) == 1 && effectiveStride(8, 8) == 1 && effectiveStride(16, 16) == 1);
+	CHECK(effectiveStride(3, 8) == 3 && effectiveStride(11, 8) == 3 && effectiveStride(5, 1) == 1);
 	CHECK(phaseFrom(0.f, 0.f, 8) == 0);
 	CHECK(phaseFrom(0.5f, 0.f, 8) == 4);
 	CHECK(phaseFrom(0.f, -1.f, 8) == 6);        // negative CV wraps: -0.2 -> 0.8
@@ -135,7 +142,7 @@ static void testGolden(const char* path) {
 			if (action == "gateRise") e.gateRise(p, clock);
 			else if (action == "gateFall") e.gateFall(p);
 			else if (action == "clockRise") e.stepEvent(p);
-			else if (action == "reset") e.armReset(p, [] { return 0.f; });
+			else if (action == "reset") { e.elapse(1.f); e.reset(p); } // trace events are far apart: never a late reset
 			else e.settle(p);
 			checks++;
 			if (e.k != pos || e.step != stp || e.resetArmed != (bool)armed || e.gateHigh != (bool)held || e.routeA != (bool)ra) {
@@ -153,7 +160,6 @@ static Params P(Algo a, int L, int Pn, int ph = 0, int N = 1, bool inv = false) 
 }
 
 static void testStepping() {
-	auto zero = [] { return 0.f; };
 	// Power-on: reset armed, first step event is cycle position 0 (§10)
 	Engine e;
 	CHECK(e.resetArmed && e.k == -1);
@@ -167,7 +173,7 @@ static void testStepping() {
 	for (int i = 0; i < 16; i++) { s.stepEvent(ps); CHECK(s.step == order[i % 8]); }
 	// Armed reset mid-cycle: next event is position 0
 	e.stepEvent(p); CHECK(e.k == 1);
-	e.armReset(p, zero); e.stepEvent(p); CHECK(e.k == 0);
+	e.elapse(0.1f); e.reset(p); e.stepEvent(p); CHECK(e.k == 0);
 	// Length change wraps k: k = 10, L -> 4 gives (10 mod 4) + 1 = 3
 	Engine w; Params p16 = P(EUCLID, 16, 5);
 	for (int i = 0; i <= 10; i++) w.stepEvent(p16);
@@ -176,13 +182,40 @@ static void testStepping() {
 	// Algorithm change keeps k (§10)
 	w.stepEvent(P(EUCLID, 4, 2)); int k = w.k;
 	w.settle(P(RANDOM, 4, 2)); w.settle(P(BURST, 4, 2)); CHECK(w.k == k);
-	// Re-roll: only in Random (§6.1)
+	// Reset never re-rolls; re-roll is separate (§6.1)
 	unsigned seed = 99;
 	auto rng = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.f; };
 	Engine r; Rank before = r.rank;
-	r.armReset(P(BURST, 16, 4), rng); CHECK(r.rank == before && r.resetArmed);
-	r.armReset(P(EUCLID, 16, 4), rng); CHECK(r.rank == before);
-	r.armReset(P(RANDOM, 16, 4), rng); CHECK(r.rank != before);
+	r.reset(P(RANDOM, 16, 4)); CHECK(r.rank == before && r.resetArmed);
+	r.reroll(rng); CHECK(r.rank != before && isRank(r.rank) && r.resetArmed);
+}
+
+static void testLateReset() {
+	Params p = P(BURST, 4, 2, 0, 1); // A A B B
+	// Reset 1 sample after a step event: that step becomes position 0, nothing is armed
+	{ Engine e; for (int i = 0; i < 3; i++) { e.elapse(0.1f); e.stepEvent(p); } // k = 2 (B)
+	  CHECK(e.k == 2 && !e.routeA);
+	  e.elapse(1.f / 48000.f); CHECK(e.reset(p));
+	  CHECK(e.k == 0 && e.step == 0 && !e.resetArmed && e.routeA); // re-routed at once (no gate held)
+	  e.elapse(0.1f); e.stepEvent(p); CHECK(e.k == 1); }            // and the next step is position 1
+	// Exactly at the window still counts; just past it arms as before
+	{ Engine e; e.stepEvent(p); e.elapse(0.1f); e.stepEvent(p); e.elapse(LATE_RESET); CHECK(e.reset(p) && e.k == 0); }
+	{ Engine e; e.stepEvent(p); e.elapse(0.1f); e.stepEvent(p); e.elapse(LATE_RESET * 1.5f);
+	  CHECK(!e.reset(p) && e.k == 1 && e.resetArmed);
+	  e.stepEvent(p); CHECK(e.k == 0); }
+	// Before any step (power-on) a reset just arms
+	{ Engine e; CHECK(!e.reset(p) && e.resetArmed && e.k == -1); }
+	// Reset coincident with the clock (processed first within the sample) still arms: unchanged behaviour
+	{ Engine e; e.stepEvent(p); e.elapse(0.1f); e.stepEvent(p); e.elapse(0.1f);
+	  CHECK(!e.reset(p)); e.stepEvent(p); CHECK(e.k == 0); }
+	// A held gate keeps its routing; the new step applies when it falls (§5.1)
+	{ Engine e; for (int i = 0; i < 3; i++) { e.elapse(0.1f); e.gateRise(p, false); if (i < 2) e.gateFall(p); }
+	  CHECK(e.k == 2 && !e.routeA && e.gateHigh);
+	  e.elapse(0.0005f); CHECK(e.reset(p)); CHECK(e.k == 0 && !e.routeA); // still B while held
+	  e.gateFall(p); CHECK(e.routeA); }
+	// Stride: position 0 is visit(0) = step 0 for every stride
+	{ Params ps = P(BURST, 8, 3, 0, 3); Engine e; for (int i = 0; i < 4; i++) { e.elapse(0.1f); e.stepEvent(ps); }
+	  e.elapse(0.001f); CHECK(e.reset(ps) && e.step == 0); }
 }
 
 static void testRouting() {
@@ -249,7 +282,7 @@ static void testStepLight() {
 	CHECK(stepLight(1, pat, p, e, true) == 1.f);
 	e.stepEvent(p); e.stepEvent(p);                     // now on step 1
 	CHECK(stepLight(1, pat, p, e, true) == 1.f && stepLight(1, pat, p, e, false) == 0.05f);
-	e.armReset(p, [] { return 0.5; });                  // reset stops the blink until the next step
+	e.elapse(1.f); e.reset(p);                          // reset stops the blink until the next step
 	CHECK(stepLight(1, pat, p, e, false) == 1.f);
 }
 
@@ -301,6 +334,11 @@ static void testControls() {
 	  r.turnLen(0.985f); CHECK(!r.c.catchLen && std::fabs(r.c.lenStored - 0.985f) < 1e-5f); } // within 2%
 	// sync() (Initialize / Randomize) drops catch-up and follows the knobs
 	{ Rig r; r.kbd = true; r.turnPls(0.1f); r.kbd = false; r.c.sync(0.1f, 1.f); CHECK(!r.c.catchPls && r.c.plsStored == 0.1f); }
+	// Context menu: setLatched turns Shift on and off without a reset, even mid-press
+	{ Rig r; r.c.setLatched(true); r.run(0.1f, false); CHECK(r.c.latched && r.c.shift(false) && r.resets == 0);
+	  r.c.setLatched(false); r.run(0.1f, false); CHECK(!r.c.latched && r.resets == 0);
+	  r.run(0.1f, true); r.c.setLatched(true); r.run(0.1f, false); CHECK(r.c.latched && r.resets == 0);
+	  r.run(0.1f, true); r.run(0.1f, false); CHECK(!r.c.latched && r.resets == 0); } // a press still exits a latch
 	// First process after load only records positions: no jump, no Shift edit
 	{ Controls c; c.plsStored = 0.7f; c.catchPls = true; c.process(dt, false, false, 0.2f, 1.f);
 	  CHECK(c.plsStored == 0.7f && c.catchPls && c.strideNorm == 0.f); }
@@ -342,6 +380,7 @@ int main(int argc, char** argv) {
 	testCarryPermutation();
 	testPatterns();
 	testStepping();
+	testLateReset();
 	testRouting();
 	testOutputs();
 	testStepLight();

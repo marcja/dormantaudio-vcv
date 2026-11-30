@@ -273,7 +273,7 @@ def panel():
     b.append(text("MOIRE", W / 2, 4.4, 3.1, track=0.4, face=BOLD))
 
     # input legends; outputs are named by their backlit pills (drawn by the module)
-    for y, l, r in [(ROWS[1], "GATE", "CLOCK"), (ROWS[2], "RESET", "INVERT"), (ROWS[3], "PULSES", "PHASE")]:
+    for y, l, r in [(ROWS[1], "GATE", "CLOCK"), (ROWS[2], "RESET", "FLIP"), (ROWS[3], "PULSES", "PHASE")]:
         b.append(text(l, JACK_X[0], above(y, JACK_R), LEGEND))
         b.append(text(r, JACK_X[1], above(y, JACK_R), LEGEND))
     # GATE is normalled to CLOCK: an arrow between the two jacks

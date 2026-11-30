@@ -15,18 +15,18 @@ Moire thins an existing note stream in a predictable, repeatable, playable way. 
 | GATE | in | The note stream. Its voltage is passed to the outputs unchanged. |
 | CLK | in | Normalled to GATE. When patched, steps advance on CLK instead (§4.2). With GATE unpatched, CLK is also the note stream (§4.4). |
 | RST | in | Rising edge = Reset (§6.1). |
-| INV | in | Gate. While high, flips the A/B routing (§5.2). |
+| FLIP | in | Gate. While high, flips the A/B routing (§5.2). |
 | PLS | in | CV added to Pulses (§7). |
 | PHS | in | CV added to Phase, wraps (§7). |
 | A | out | Gates that pass the mask. |
 | B | out | Gates that are dropped. In ACC mode, B carries every gate (§5.2). |
 
-All jacks are mono (in VCV, channel 1 of a poly cable). GATE, CLK, RST and INV all use the same thresholds: 0.4 V on, 0.2 V off.
+All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLK use low thresholds, 0.4 V on and 0.2 V off, so quiet velocity gates still count. RST and FLIP use Rack's standard trigger thresholds, 1 V on and 0.1 V off, so slow or noisy CV doesn't fire them.
 
 ## 3. Pattern model
 
 - **Length L**: 1–16 steps. (A longer-range switch is possible later and is out of scope.)
-- **Pulses P**: an absolute count from 0 to 16, clamped to L, in **all** algorithms. Shortening L packs the same pulses into fewer steps, so density rises.
+- **Pulses P**: an absolute count from 0 to 16, clamped to L, in **all** algorithms. Shortening L packs the same pulses into fewer steps, so density rises. In VCV a context-menu option, **Pulses range: 0–Steps (relative)**, makes the knob and CV span 0..L instead, so there is no dead zone at short lengths. The default is absolute.
 - **Base pattern** `base[i]`, for i in 0..L-1, by algorithm (3-position ALGO switch):
   - **Burst (BST)**: `base[i] = i < P`. Passed steps form one contiguous run.
   - **Euclidean (EUC)**: `base[i] = P > 0 && (i·P mod L) < P`. Not nested: changing P can move existing hits, and this is accepted as Euclidean's character.
@@ -53,7 +53,7 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE, CLK, RST and INV a
 - Knob and CV changes take effect from the next step event. There is no quantizing to the cycle end.
 
 ### 4.4 Clock only (GATE unpatched)
-- With CLK patched and GATE unpatched, the CLK signal is used as GATE, exactly as if the clock were patched into GATE: gate mode (§4.1) on the clock. Each clock pulse steps the pattern and is routed to A or B like any gate (§5), so Moire becomes a gate generator: pattern steps on A, the rest on B (OUT switch and INV apply as usual). Pulse width and voltage are the clock's. No 2 ms delay.
+- With CLK patched and GATE unpatched, the CLK signal is used as GATE, exactly as if the clock were patched into GATE: gate mode (§4.1) on the clock. Each clock pulse steps the pattern and is routed to A or B like any gate (§5), so Moire becomes a gate generator: pattern steps on A, the rest on B (OUT switch and FLIP apply as usual). Pulse width and voltage are the clock's. No 2 ms delay.
 
 ## 5. Routing
 
@@ -62,22 +62,24 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE, CLK, RST and INV a
 - While no gate is held, the routing follows the current step state at once, so the outputs act as a true switch for sub-threshold or continuous signals.
 - Unified rule: on a step event or a parameter change, apply the new routing at once if GATE is low. Otherwise apply it when the gate falls.
 
-### 5.2 OUT switch and INV jack
+### 5.2 OUT switch and FLIP jack
 | OUT position | A carries | B carries |
 |---|---|---|
 | **ACC** (left) | gates on passing steps | **every gate** (a copy of GATE) |
 | **A/B** (centre, default) | gates on passing steps | gates on dropped steps |
-| **B/A** | gates on dropped steps | gates on passing steps |
+| **SWAP** (B/A) | gates on dropped steps | gates on passing steps |
 
-- INV high flips the pass/drop sense: A/B ↔ B/A. In ACC mode, A gets the complement subset, and B still carries every gate.
+- FLIP high flips the pass/drop sense: A/B ↔ SWAP. In ACC mode, A gets the complement subset, and B still carries every gate.
 - Outputs copy the GATE voltage exactly, including variable-voltage (velocity) gates.
 
 ## 6. Reset, Shift, re-roll
 
-### 6.1 Reset
+### 6.1 Reset and re-roll
 - RST rising edge, or a short press of the button: **arm reset**, so the next step event is cycle position 0.
-- In **Random** mode, reset also **re-rolls** the ranking. Euclidean and Burst are not affected by re-roll.
-- There is no separate re-roll control. To keep a random pattern, don't send resets.
+- **Late reset**: a reset that arrives within 2 ms *after* a step event belongs to that step. That step becomes cycle position 0 at once, and nothing is armed. This covers a reset that reaches Moire a few samples after the clock (in VCV every cable adds one sample). A gate already held keeps its routing (§5.1); the new step applies from its fall.
+- Reset does **not** re-roll the random ranking, so a patch can reset every bar and keep the same RANDOM pattern.
+- **Re-roll** (new random ranking) is separate. In VCV: the context-menu item **Re-roll random pattern**, and **Randomize**. The context-menu option **Reset also re-rolls (Random)**, off by default, restores the old coupling: in Random mode, each reset also re-rolls. Euclidean and Burst are not affected by re-roll.
+- Hardware re-roll gesture: open (to be decided with the Shift rework).
 
 ### 6.2 Button = Reset / Shift (hardware)
 - Press and release without turning a knob: reset, fired **on release**.
@@ -87,31 +89,32 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE, CLK, RST and INV a
 
 ### 6.3 Shift in VCV (a mouse can't hold and turn at once)
 - Holding the button for **2 s** latches Shift, and the button blinks. Pressing it again exits, with no reset.
+- The context-menu item **Shift** turns the latch on and off, with no reset.
 - Holding the keyboard **Shift** key while dragging a knob also acts as Shift.
 
 ## 7. CV
 
 - PLS and PHS have no attenuators. The CV is added to the knob position, with ±5 V = ± the full knob range.
-- Pulses CV clamps at 0 and 16. Phase CV **wraps**, so a ramp rotates the pattern continuously.
+- Pulses CV clamps at 0 and 16 (0 and L in relative mode, §3). Phase CV **wraps**, so a ramp rotates the pattern continuously.
 - Length, Stride, algorithm and OUT mode have no CV.
 
 ## 8. Panel (layout E, 4HP, 20 × 128.5 mm)
 
 From top to bottom (components between the rails, about y = 11–117 mm):
-1. **A, B outputs**. Backlit pill labels above them glow with each gate (brightness ∝ voltage). The output jacks have a ringed nut.
-2. GATE · CLK
-3. RST · INV
-4. PLS · PHS (row pitch about 10.5 mm)
+1. **A, B outputs**. Backlit pill labels above them glow with each gate (brightness ∝ voltage). The pills are what mark them as outputs.
+2. GATE · CLOCK, with an arrow from GATE to CLOCK (the normalling)
+3. RESET · FLIP
+4. PULSES · PHASE (CV inputs; row pitch about 11.4 mm)
 5. **4×4 step LEDs**, read left to right, top to bottom, at 3.2 mm pitch. Bright = passes to A, dim = dropped, off = beyond L, blinking = current step (which jumps under Stride). The LED is single-colour, so brightness is the only cue.
-6. ALGO switch (BST / EUC / RND) · OUT switch (ACC / A/B / B/A)
-7. PULSES knob (about 10 mm), labelled "SH: STRIDE"
-8. LENGTH knob (about 10 mm), labelled "SH: PHASE"
+6. PATTERN switch (Burst / Euclid / Random, shown as icons) · ROUTE switch (Accent / Split / Swap, shown as icons)
+7. PULSES knob (about 8.6 mm), Shift function STRIDE in grey under it
+8. STEPS knob (Length L; about 8.6 mm), Shift function PHASE in grey under it
 9. RESET / SHIFT button, with the **cycle LED** inside it (flashes at cycle position 0)
 - Panel text: "MOIRE" at the top, "DORMANT AUDIO" at the bottom.
 
 ## 9. State and persistence
 
-The random ranking, all switch and knob-derived values (L, P, φ, N), and the latched Shift state are saved: with the patch in VCV, and across power cycles in hardware. The random ranking survives unless it is re-rolled.
+The random ranking, all switch and knob-derived values (L, P, φ, N), and the latched Shift state are saved: with the patch in VCV, and across power cycles in hardware. VCV also saves the two context-menu options (Pulses range, Reset also re-rolls). The random ranking survives unless it is re-rolled.
 
 ## 10. Edge cases
 
@@ -128,4 +131,4 @@ The step-by-step checklist and test patch are in [ACCEPTANCE.md](ACCEPTANCE.md).
 2. A and B feed two voices: a stream and its complement. ACC mode gives an accent lane.
 3. Clock mode: a steady clock ANDed with an irregular gate stream, with quiet notes routed correctly.
 4. Velocity gates pass at full amplitude, and soft notes are still handled per §4.
-5. Reset/re-roll, Phase, Stride, OUT and INV are all usable in a 5-minute performance without looking anything up.
+5. Reset/re-roll, Phase, Stride, OUT and FLIP are all usable in a 5-minute performance without looking anything up.

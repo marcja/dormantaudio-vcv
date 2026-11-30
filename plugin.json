@@ -15,8 +15,8 @@
       "slug": "Moire",
       "name": "Moire",
       "description": "Gate masker / rhythmic switch: splits one gate stream into two complementary streams",
-      "manualUrl": "https://github.com/marcja/dormantaudio-vcv/blob/main/docs/Moire/SPEC.md",
-      "tags": ["Logic", "Switch", "Random"]
+      "manualUrl": "https://github.com/marcja/dormantaudio-vcv/blob/main/docs/Moire/MANUAL.md",
+      "tags": ["Logic", "Switch", "Random", "Clock modulator"]
     }
   ]
 }
