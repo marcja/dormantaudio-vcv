@@ -126,7 +126,7 @@ inline int visit(int k, int stride, int S) {
 
 enum Route : uint8_t { ROUTE_ACCENT = 0, ROUTE_SPLIT = 1, ROUTE_SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
 
-inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }
+inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<uint8_t>(i); return r; }
 
 // Resolved parameters for one moment: knobs + CV already mapped. In VCV each poly channel has its own (PULSES CV,
 // PHASE CV and FLIP may differ), but the random ranking is the same for all channels (§2.1).
@@ -159,8 +159,10 @@ struct Engine {
 
 	// Would a gate on the current step go to A?
 	bool target(const Params& p) const {
-		Steps pat = pattern(p.pattern, p.S, p.P, p.phase, p.rank);
-		bool pass = pat[(step < 0 ? 0 : step) % p.S];
+		// Only the current step is needed: read the base pattern at the rotated index (same as pattern()[step]).
+		Steps base = basePattern(p.pattern, p.S, p.P, p.rank);
+		int i = (step < 0 ? 0 : step) % p.S;
+		bool pass = base[((i - p.phase) % p.S + p.S) % p.S];
 		return pass != p.swap;
 	}
 
@@ -257,6 +259,20 @@ inline bool rerollOnReset(bool anyReset, bool resetRerolls, Pattern p) { return 
 struct Poly {
 	std::array<Engine, MAX_CHANNELS> eng{};
 	int channels = 1;
+
+	// Reset pass for one sample, before any channel steps (§2.1, §6.1). Channel c resets on its own RESET edge
+	// (edge[c]) or on the button, which resets every channel. The shared ranking is re-rolled at most once: when
+	// `rerollRequested` (menu, Randomize), or when any channel reset with the option on in Random. So every channel
+	// steps with the same ranking. Fills reset[0..channels); returns whether any channel reset.
+	template <class Rng>
+	bool resets(bool* reset, const bool* edge, bool button, bool rerollRequested, bool resetRerolls, Pattern pat,
+	            Rank& rank, Rng&& rng) const {
+		bool any = false;
+		for (int c = 0; c < channels; c++) any |= reset[c] = edge[c] || button;
+		if (rerollRequested || rerollOnReset(any, resetRerolls, pat)) rank = newRank(rng);
+		return any;
+	}
+
 	// Set the channel count (clamped to 1..16) and clear the engines that dropped out. Returns the previous count,
 	// so the caller can clear its own per-channel state (triggers, delay lines) for channels [new, previous).
 	int resize(int C) {

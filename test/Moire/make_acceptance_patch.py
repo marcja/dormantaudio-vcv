@@ -85,7 +85,7 @@ cable(moire2, B, scope2, 1, BLUE)
 cable(vca2, 0, scope3, 0, YELLOW)             # scope 3: the incoming gates, and A for comparison
 cable(moire2, A, scope3, 1, RED)
 
-# ---- row 2: polyphony (SPEC §2.1). One mono gate stream, 4-channel PULSES CV -> 4 differently thinned copies ----
+# ---- row 2 (ACCEPTANCE "Bottom"): polyphony (SPEC §2.1). One mono gate stream, 4-channel PULSES CV -> 4 differently thinned copies ----
 # 8VERT with nothing patched outputs gain x 10 V: rows 1-4 give 0, 2.5, 5, 7.5 V. Merge makes one 4-channel cable.
 # With the PULSES knob at 0 and the default 10 V = full range, the channels get 0, 4, 8 and 12 pulses of 16.
 PULSES_CV = 4

@@ -241,7 +241,7 @@ static void testStepping() {
 	unsigned seed = 99;
 	auto rng = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.f; };
 	Engine r; Params pr = P(RANDOM, 16, 4); Rank before = pr.rank;
-	r.reset(pr); CHECK(pr.rank == before && r.resetArmed);
+	r.reset(pr); CHECK(r.resetArmed);
 	CHECK(!rerollOnReset(true, false, RANDOM) && !rerollOnReset(true, true, EUCLID) && !rerollOnReset(false, true, RANDOM));
 	CHECK(rerollOnReset(true, true, RANDOM));
 	Rank fresh = newRank(rng); CHECK(fresh != before && isRank(fresh));
@@ -443,6 +443,24 @@ static void testPoly() {
 	  CHECK(v.eng[1].resetArmed && v.eng[1].k == -1 && !v.eng[1].gateHigh && !v.eng[2].gateHigh);
 	  v.resize(2); v.eng[1].stepEvent(p); CHECK(v.eng[1].k == 0);        // back again: starts at position 0
 	  CHECK(v.resize(0) == 2 && v.channels == 1 && v.resize(99) == 1 && v.channels == 16); }
+	// Reset pass: per-channel edges, the button resets all, one shared re-roll only with the option on in Random
+	{ unsigned seed = 7; int calls = 0;
+	  auto rng = [&] { calls++; seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.f; };
+	  Poly v; v.resize(4); bool reset[16], edge[16] = {false, false, true, false};
+	  Rank rank = identityRank(), before = rank;
+	  CHECK(v.resets(reset, edge, false, false, true, RANDOM, rank, rng));
+	  CHECK(!reset[0] && !reset[1] && reset[2] && !reset[3]);
+	  CHECK(rank != before && isRank(rank) && calls == MAX_LEN - 1);     // one re-roll (15 draws), not one per channel
+	  before = rank; calls = 0;
+	  CHECK(v.resets(reset, edge, false, false, false, RANDOM, rank, rng) && rank == before && calls == 0); // option off
+	  CHECK(v.resets(reset, edge, false, false, true, EUCLID, rank, rng) && rank == before && calls == 0);  // not Random
+	  bool none[16] = {};
+	  CHECK(v.resets(reset, none, true, false, false, RANDOM, rank, rng) && reset[0] && reset[1] && reset[2] && reset[3]); // button
+	  CHECK(!v.resets(reset, none, false, false, true, RANDOM, rank, rng) && rank == before && !reset[2]);
+	  // A menu re-roll and a reset re-roll in the same sample: still one re-roll
+	  calls = 0; CHECK(v.resets(reset, edge, false, true, true, RANDOM, rank, rng) && rank != before && calls == MAX_LEN - 1);
+	  before = rank; calls = 0;                                          // menu re-roll works in any pattern, no reset needed
+	  CHECK(!v.resets(reset, none, false, true, false, EUCLID, rank, rng) && rank != before && calls == MAX_LEN - 1); }
 }
 
 int main(int argc, char** argv) {

@@ -7,8 +7,8 @@ What's in it:
 | Row | Chain | Tests |
 |---|---|---|
 | Top | LFO (8 Hz square) → random gates on 60% of clocks (Random draws a value on each clock's fall, Compare tests it against 4 V, Logic ANDs that with the clock) → **Moire 1** GATE. A → envelope → saw voice, B → envelope → square voice a fifth up. Scope 1: A (top), B (bottom). | 1, 2, 5 (gate mode, audible) |
-| Bottom | LFO → SEQ3 clock. SEQ3 levels (8, 5, **0.3**, 7, 3, **0.3**, 9, 6 V) × its gates (steps 4 and 7 off) → VCA → **Moire 2** GATE; the same LFO → Moire 2 CLOCK. Scope 2: A and B. Scope 3: incoming gates and A. | 3, 4 (clock mode, velocity, quiet notes) |
-| Row 3 | 8VERT (0, 2.5, 5, 7.5 V) → Merge → 4-channel cable → **Moire 3** PULSES CV; the 8 Hz LFO square → Moire 3 GATE (mono). PULSES knob at 0, PATTERN Burst. Scope 4: A, all four channels. | 8 (polyphony) |
+| Middle | LFO → SEQ3 clock. SEQ3 levels (8, 5, **0.3**, 7, 3, **0.3**, 9, 6 V) × its gates (steps 4 and 7 off) → VCA → **Moire 2** GATE; the same LFO → Moire 2 CLOCK. Scope 2: A and B. Scope 3: incoming gates and A. | 3, 4 (clock mode, velocity, quiet notes) |
+| Bottom | 8VERT (0, 2.5, 5, 7.5 V) → Merge → 4-channel cable → **Moire 3** PULSES CV; the 8 Hz LFO square → Moire 3 GATE (mono). PULSES knob at 0, PATTERN Burst. Scope 4: A, all four channels. | 8 (polyphony) |
 
 Mark each check ✅ or ❌, with a note for anything that fails.
 
@@ -96,6 +96,8 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 | 8.1 | Look at Scope 4, and hover over Moire 3's A output. | A has 4 channels. Channel 1 is silent (0 pulses); channels 2, 3 and 4 play the first 4, 8 and 12 of every 16 clocks. | |
 | 8.2 | Hover over Moire 3's PULSES knob. | "Pulses: 0 of 16 (channel 1)". The step LEDs are all dim (channel 1 has no pulses). | |
 | 8.3 | Unpatch the PULSES CV cable. | A and B drop to 1 channel (0 pulses, so A is silent). Patch it back: channel 1 carries on where it was; channels 2 to 4 start again from step 1. | |
-| 8.4 | Patch Core MIDI-CV (polyphony 4, Reset mode) GATE → Moire 1 GATE in place of the random gates, A → a poly ADSR → a poly VCO's VCA (or use Fundamental's ADSR, VCO and VCA, which are polyphonic). Play the same 3-note chord repeatedly. | Each chord either sounds in full or not at all, following the pattern (every voice steps on every chord). | |
+| 8.4 | Patch Core MIDI-CV (polyphony 4, Reset mode) GATE → Moire 1 GATE in place of the random gates, A → a poly ADSR → a poly VCO's VCA (or use Fundamental's ADSR, VCO and VCA, which are polyphonic). Press RESET once, so all channels start together. Play the same 3-note chord repeatedly. | Each chord either sounds in full or not at all, following the pattern (every voice steps on every chord). | |
 | 8.5 | Press the RESET button on Moire 3. | Every channel restarts from step 1. | |
+| 8.5a | Patch a mono trigger (Fundamental LFO square at about 0.5 Hz) into Moire 3 RESET. | Every channel restarts from step 1 on each trigger. | |
+| 8.5b | Instead, patch a poly RESET where only channel 3 fires (Merge with the trigger on input 3 only). Set PATTERN to Random and tick **Reset also re-rolls (Random)**. | Only channel 3 restarts; the others keep their position, but all channels' Random patterns change together on each trigger (one shared ranking): watch channels 2 and 4 on Scope 4. | |
 | 8.6 | Bypass Moire 3 (Ctrl+E). | A carries the GATE cable's channels (1 here: bypass copies GATE, not the widest input); B is silent. | |

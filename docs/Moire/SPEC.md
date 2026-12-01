@@ -32,9 +32,9 @@ The hardware is mono. In VCV every jack takes a poly cable, and A and B are poly
 - **Inputs:** a mono cable applies to every channel; a poly cable applies channel by channel, and its missing channels read 0 V.
 - **Shared by all channels:** the knobs, switches, button, Shift, context-menu options, and the one random ranking. The modes are shared too: clock mode (§4.2) and clock only (§4.4) depend on which jacks are patched, not on channels.
 - **Button:** a short press resets every channel.
-- **Re-roll:** the ranking is re-rolled at most once per sample. With **Reset also re-rolls (Random)** on, any channel's reset re-rolls it for every channel (§6.1), so a poly RESET that resets only channel 3 also changes the Random pattern of the others.
-- **A channel that appears** (C grows) starts from power-on state: reset armed, no gate held, empty alignment delay. A channel that disappears is cleared.
-- **Display:** the step LEDs, the cycle LED and the knob tooltips show channel 1. The tooltips add "(channel 1)" when C > 1. The A and B pills show the highest voltage over all channels.
+- **Re-roll:** the ranking is re-rolled at most once per sample (a menu re-roll and a reset re-roll in the same sample count once). With **Reset also re-rolls (Random)** on, any channel's reset re-rolls it for every channel (§6.1), so a poly RESET that resets only channel 3 also changes the Random pattern of the others.
+- **A channel that appears** (C grows) starts from power-on state: reset armed, no gate held, empty alignment delay. Channel 1 and the other existing channels carry on, so the new channel can be out of step with them until the next reset. If its GATE, CLOCK or RESET is already high on the sample it appears, that counts as a rise (unlike patch load, where an input already high does not). A channel that disappears is cleared.
+- **Display:** the step LEDs, the cycle LED and the knob tooltips show channel 1. The PULSES and PHASE tooltips add "(channel 1)" when C > 1 (STEPS and STRIDE are the same for every channel). The A and B pills show the highest voltage over all channels.
 - Bypass: see §10.
 
 ## 3. Pattern model

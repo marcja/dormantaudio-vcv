@@ -53,6 +53,7 @@ struct Moire : Module {
 	moire::DelayLine delay[NCH];
 	dsp::SchmittTrigger gateT[NCH], clkT[NCH], rstT[NCH], flipT[NCH];
 	bool wasClockMode = false;
+	bool started = false; // false until the first process() after construction or Initialize
 
 	// Shift: PULSES and STEPS are swapped for the STRIDE and PHASE knobs (§6.3). Not saved: a patch always opens
 	// with Shift off. Written on the audio thread, read by the widget.
@@ -118,6 +119,7 @@ struct Moire : Module {
 		rank = moire::newRank([] { return random::uniform(); });
 		button = moire::ResetButton{};
 		for (int c = 0; c < NCH; c++) clearChannel(c);
+		started = false;
 		wasClockMode = false;
 		shiftOn = false;
 		pulsesRelative = resetRerolls = false;
@@ -194,6 +196,11 @@ struct Moire : Module {
 		delay[c].clear();
 	}
 
+	void triggersLow(int c) {
+		gateT[c].process(0.f, TH_OFF, TH_ON); clkT[c].process(0.f, TH_OFF, TH_ON);
+		rstT[c].process(0.f, CTL_OFF, CTL_ON); flipT[c].process(0.f, CTL_OFF, CTL_ON);
+	}
+
 	void applyAlign(int mode, float sampleRate) {
 		static const float seconds[3] = {0.f, 0.001f, 0.002f};
 		for (int c = 0; c < NCH; c++) delay[c].setTime(seconds[clamp(mode, 0, 2)], sampleRate);
@@ -203,7 +210,6 @@ struct Moire : Module {
 
 	void process(const ProcessArgs& args) override {
 		auto rng = [] { return random::uniform(); };
-		if (rerollRequest.exchange(false)) rank = moire::newRank(rng);
 		int sr = shiftRequest.exchange(-1);
 		if (sr >= 0) shiftOn = sr == 1;
 		int am = alignMode.load();
@@ -213,7 +219,12 @@ struct Moire : Module {
 		int C = moire::polyChannels({inputs[GATE_INPUT].getChannels(), inputs[CLOCK_INPUT].getChannels(),
 			inputs[RESET_INPUT].getChannels(), inputs[FLIP_INPUT].getChannels(),
 			inputs[PULSES_INPUT].getChannels(), inputs[PHASE_INPUT].getChannels()});
-		for (int c = C, prev = poly.resize(C); c < prev; c++) clearChannel(c);
+		int prevC = poly.resize(C);
+		for (int c = C; c < prevC; c++) clearChannel(c);
+		// A channel that appears after the first sample may bring a gate that is already high: that counts as a rise
+		// (§2.1). A cleared trigger would take it as the level at load and miss it, so start the new triggers low.
+		if (started) for (int c = prevC; c < C; c++) triggersLow(c);
+		started = true;
 
 		// CLK alone is the gate stream (gate generator, SPEC §4.4): plain gate mode on the clock. Modes are shared.
 		bool gatePatched = inputs[GATE_INPUT].isConnected();
@@ -228,12 +239,10 @@ struct Moire : Module {
 		moire::Route out = routeFrom(params[ROUTE_PARAM].getValue());
 
 		// Resets first, for every channel, so a shared re-roll happens once and before any channel steps (§2.1, §6.1).
-		bool reset[NCH], anyReset = false;
-		for (int c = 0; c < C; c++) {
-			reset[c] = rstT[c].processEvent(inputs[RESET_INPUT].getPolyVoltage(c), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED || be.reset;
-			anyReset |= reset[c];
-		}
-		if (moire::rerollOnReset(anyReset, resetRerolls, pattern)) rank = moire::newRank(rng);
+		bool edge[NCH], reset[NCH];
+		for (int c = 0; c < C; c++)
+			edge[c] = rstT[c].processEvent(inputs[RESET_INPUT].getPolyVoltage(c), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED;
+		poly.resets(reset, edge, be.reset, rerollRequest.exchange(false), resetRerolls, pattern, rank, rng);
 
 		moire::Params p0;
 		for (int c = 0; c < C; c++) {
