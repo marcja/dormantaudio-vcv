@@ -9,6 +9,8 @@
   - Context-menu options: Shift on/off, and Pulses range (0–16 absolute, or 0–Steps relative).
   - The INVERT jack is now FLIP, and the Route switch's right position is Swap (B/A). The A and B outputs use Rack's dark-centre jack.
   - One name per control across the panel, tooltips and docs: Steps, Pattern (Burst / Euclid / Random), Route (Accent / Split / Swap), Clock, Reset, Flip, Pulses CV, Phase CV.
+  - PULSES and PHASE CV: 10 V now covers the full range (was ±5 V), so a 0–10 V source no longer saturates PULSES and a ±5 V saw rotates PHASE once per cycle instead of twice. New context-menu options, Pulses CV and Phase CV, add a stepped mode (1 semitone per pulse or step) for sequencers.
+  - NaN or infinite voltages on PULSES or PHASE CV now read as 0 V instead of producing undefined behaviour.
   - RESET and FLIP use Rack's standard trigger thresholds (1 V on, 0.1 V off).
   - The Pulses tooltip shows when a Stride value acts like a smaller one at the current length.
   - User manual: docs/Moire/MANUAL.md. Added the "Clock modulator" tag.

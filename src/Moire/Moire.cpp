@@ -61,6 +61,8 @@ struct Moire : Module {
 	std::atomic<int> alignMode{1}; // clock/gate alignment: 0 off, 1 = 1 ms, 2 = 2 ms (§4.2)
 	int alignApplied = -1;         // audio thread: the setting and rate the delay line was last set for
 	float alignRate = 0.f;
+	moire::CvScale plsScale = moire::CV_CONTINUOUS; // PULSES CV: 10 V = full range, or 1 semitone per pulse (§7)
+	moire::CvScale phsScale = moire::CV_CONTINUOUS; // PHASE CV: 10 V = one rotation, or 1 semitone per step (§7)
 	// Requests from the UI thread, applied at the start of process()
 	std::atomic<bool> rerollRequest{false};
 	std::atomic<int> shiftRequest{-1}; // -1 none, 0 off, 1 on
@@ -116,6 +118,7 @@ struct Moire : Module {
 		shiftOn = false;
 		pulsesRelative = resetRerolls = false;
 		alignMode = 1;
+		plsScale = phsScale = moire::CV_CONTINUOUS;
 	}
 
 	// Randomize: Rack moves the knobs (Stride and Phase too). New random ranking too.
@@ -135,6 +138,8 @@ struct Moire : Module {
 		json_object_set_new(root, "pulsesRelative", json_boolean(pulsesRelative));
 		json_object_set_new(root, "resetRerolls", json_boolean(resetRerolls));
 		json_object_set_new(root, "align", json_integer(alignMode));
+		json_object_set_new(root, "pulsesCv", json_integer(plsScale));
+		json_object_set_new(root, "phaseCv", json_integer(phsScale));
 		return root;
 	}
 
@@ -159,14 +164,19 @@ struct Moire : Module {
 		flag("pulsesRelative", pulsesRelative);
 		flag("resetRerolls", resetRerolls);
 		if (json_t* j = json_object_get(root, "align")) alignMode = clamp((int)json_integer_value(j), 0, 2);
+		auto scale = [&](const char* key, moire::CvScale& out) {
+			if (json_t* j = json_object_get(root, key)) out = json_integer_value(j) == 1 ? moire::CV_STEPPED : moire::CV_CONTINUOUS;
+		};
+		scale("pulsesCv", plsScale);
+		scale("phaseCv", phsScale);
 	}
 
 	moire::Params resolve(moire::Route out, bool flipHigh) {
 		moire::Params p;
 		p.pattern = patternFrom(params[PATTERN_PARAM].getValue());
 		p.S = moire::stepsFrom(params[STEPS_PARAM].getValue());
-		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getVoltage(), p.S, pulsesRelative);
-		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getVoltage(), p.S);
+		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getVoltage(), p.S, pulsesRelative, plsScale);
+		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getVoltage(), p.S, phsScale);
 		p.stride = moire::strideFrom(params[STRIDE_PARAM].getValue());
 		p.swap = moire::swapFor(out, flipHigh);
 		return p;
@@ -491,6 +501,12 @@ struct MoireWidget : ModuleWidget {
 		menu->addChild(createIndexSubmenuItem("Clock/gate alignment", {"Off", "1 ms", "2 ms (hardware)"},
 			[=] { return (size_t)m->alignMode.load(); },
 			[=](size_t i) { m->alignMode = (int)i; }));
+		menu->addChild(createIndexSubmenuItem("Pulses CV", {"Continuous (10 V = full range)", "Stepped (1 semitone per pulse)"},
+			[=] { return (size_t)m->plsScale; },
+			[=](size_t i) { m->plsScale = i == 1 ? moire::CV_STEPPED : moire::CV_CONTINUOUS; }));
+		menu->addChild(createIndexSubmenuItem("Phase CV", {"Continuous (10 V = one rotation)", "Stepped (1 semitone per step)"},
+			[=] { return (size_t)m->phsScale; },
+			[=](size_t i) { m->phsScale = i == 1 ? moire::CV_STEPPED : moire::CV_CONTINUOUS; }));
 	}
 };
 
