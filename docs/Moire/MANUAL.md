@@ -41,14 +41,14 @@ All jacks are mono. With a poly cable, Moire uses channel 1.
 
 | Control | What it does |
 |---|---|
-| **PULSES** | How many steps send their gate to A. 0 = everything to B; all the way up = everything to A. Grey legend: **STRIDE** (with Shift). |
-| **STEPS** | Pattern length, 1 to 16 steps. Grey legend: **PHASE** (with Shift). |
+| **PULSES** | How many steps send their gate to A. 0 = everything to B; all the way up = everything to A. With Shift on, the amber **STRIDE** knob is here instead. |
+| **STEPS** | Pattern length, 1 to 16 steps. With Shift on, the amber **PHASE** knob is here instead. |
 | **PATTERN** switch (left, dot icons) | How the pulses are spread over the steps: **Burst** (left), **Euclid** (middle), **Random** (right). |
 | **ROUTE** switch (right, line icons) | **Accent** (left): A = pattern steps, B = every gate. **Split** (middle, default): A = pattern steps, B = the rest. **Swap** (right): the other way round. |
-| **RESET / SHIFT** button | Short press: reset. Hold 2 s: latch Shift (the button blinks). |
+| **RESET / SHIFT** button | Short press: reset. Hold 2 s: Shift on or off (while on, the button blinks). |
 | **LED grid** | The 16 steps, read left to right, top to bottom. Bright = goes to A, dim = goes to B, dark = beyond STEPS. The current step blinks. |
 
-Hover over a knob to see the values Moire is actually using, CV included, for example "Pulses: 5 of 8 · Shift: Stride 3".
+Hover over a knob to see the value Moire is actually using, CV included, for example "Pulses: 5 of 8" or "Phase: 2 of 8 steps".
 
 ## The three patterns
 
@@ -60,21 +60,19 @@ Euclid always starts with a hit on step 1. For some pulse counts its rotation di
 
 ## Phase and Stride (Shift)
 
-- **Phase** rotates the pattern around the steps. One full turn of STEPS with Shift on is one full rotation.
-- **Stride** changes the order the steps are played in. Stride 1 is the normal order. Stride 3 plays steps 1, 4, 7, … and wraps so every step is still played once per cycle. The pattern's density and length don't change, only the order. Stride is taken modulo STEPS, so some values act the same; the PULSES tooltip says so ("Stride 9 (acts as 1 at 8 steps)").
+- **Phase** rotates the pattern around the steps. The PHASE knob's full range is one full rotation.
+- **Stride** changes the order the steps are played in. Stride 1 is the normal order. Stride 3 plays steps 1, 4, 7, … and wraps so every step is still played once per cycle. The pattern's density and length don't change, only the order. Stride is taken modulo STEPS, so some values act the same; the STRIDE tooltip says so ("Stride: 9 (acts as 1 at 8 steps)").
 
-To set them:
+To set them, hold the button for 2 s (or tick **Shift** in the right-click menu). The button blinks, and amber **STRIDE** and **PHASE** knobs take the places of PULSES and STEPS. Turn them, then hold the button 2 s again to go back. A short press still resets while Shift is on.
 
-- Hold the button 2 s (it blinks), then turn **STEPS** for Phase and **PULSES** for Stride. Press the button again to leave Shift. Or use **Shift** in the right-click menu.
-- Or hold the button and turn a knob, then let go. That doesn't reset.
-- Or hold the keyboard Shift key while dragging a knob.
+Each of the four knobs keeps its own value, so nothing jumps when you switch. They work like any Rack knob: double-click for the default, right-click to type a value (Phase in steps), undo, presets. Shift is always off when a patch opens.
 
-After a Shift edit, the knob you turned no longer points at its own value. It does nothing until you turn it past the value Moire is using (the tooltip says "turn past stored value"), then it takes over again.
+To MIDI-map STRIDE or PHASE, turn Shift on first, because a hidden knob can't be clicked. The mapping keeps working when Shift is off.
 
 ## Gate mode and clock mode
 
 - **Gate mode** (CLOCK unpatched): each gate is one step. Rests don't count.
-- **Clock mode** (CLOCK patched): each clock is one step, rests included, so the pattern stays locked to the bar. Gates on GATE are routed by the current step. In clock mode A and B are 2 ms later than GATE, so that a clock and a gate that arrive together are always handled clock first.
+- **Clock mode** (CLOCK patched): each clock is one step, rests included, so the pattern stays locked to the bar. Gates on GATE are routed by the current step. In clock mode A and B are 1 ms later than GATE, so that a clock and a gate that arrive together are always handled clock first. Right-click → **Clock/gate alignment** sets this window: **Off** (no delay; use it when CLOCK and GATE come from the same module), **1 ms** (default) or **2 ms (hardware)**.
 - **Clock only** (CLOCK patched, GATE unpatched): the clock pulses themselves are routed, and Moire becomes a gate generator: pattern steps on A, the rest on B.
 
 Gates are detected from 0.4 V, so quiet velocity notes still count in gate mode. Notes below 0.4 V don't step the pattern, but they still pass to whichever output is selected. If your quiet notes must step the pattern, use clock mode.
@@ -106,16 +104,17 @@ A broken signal (NaN or infinity) on either jack reads as 0 V.
 
 | Item | What it does |
 |---|---|
-| **Shift (knobs edit Stride and Phase)** | Latches Shift on or off. No reset. |
+| **Shift (knobs show Stride and Phase)** | Turns Shift on or off. No reset. |
 | **Re-roll random pattern** | New random ranking for the Random pattern. |
 | **Reset also re-rolls (Random)** | Off by default. When on, each reset in Random mode also re-rolls. |
 | **Pulses range** | **0–16 (absolute)**, the default: PULSES counts 0 to 16, capped at STEPS. With 4 steps, everything above about a quarter of the knob gives 4 pulses. **0–Steps (relative)**: the whole knob and CV range spans 0 to STEPS, so short patterns get the whole knob. |
+| **Clock/gate alignment** | How much GATE is delayed in clock mode so that a clock just after a gate is handled first: **Off**, **1 ms** (default), **2 ms (hardware)**. |
 | **Pulses CV** | **Continuous (10 V = full range)**, the default, or **Stepped (1 semitone per pulse)**. See [CV](#cv). |
 | **Phase CV** | **Continuous (10 V = one rotation)**, the default, or **Stepped (1 semitone per step)**. See [CV](#cv). |
 
-Initialize sets the knobs, switches and menu options back to default and makes a new random ranking.
+Initialize sets the knobs, switches and menu options back to default and makes a new random ranking. Randomize moves all four knobs (Stride and Phase too) and the switches, and re-rolls the ranking.
 
-Bypass sends GATE straight to A; B is silent.
+Bypass sends GATE straight to A (or CLOCK, when GATE is unpatched); B is silent.
 
 ## Patch ideas
 

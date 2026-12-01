@@ -13,7 +13,7 @@ Rules for this file:
 ## Engine (`src/<Slug>/engine.hpp`, tests)
 
 - 2026-11-30. When mapping a float (knob, CV) to an int, make the function total: NaN and ±Inf map to a finite value before any cast, because a float-to-int cast of NaN is undefined behaviour. Rack 2 zeroes non-finite cable voltages, but hardware ports and future callers may not. Test NaN, +Inf and -Inf. (C++ review M1)
-- 2026-11-30. When writing code in a header Rack also compiles, use only C++11, because Rack's `compile.mk` builds plugins with `-std=c++11` while `make test` uses C++17, so a C++17 feature passes the tests and fails the plugin build. Run `make check-rack` to catch it. (C++ review M3, VCV review 5)
+- 2026-11-30. Rack's `compile.mk` builds plugins with `-std=c++11`, while `make test` used C++17, so a C++17 feature passed the tests and failed the plugin build. Fixed (VCV review 5, C++ review M3): the Makefile adds `-std=c++17` after `plugin.mk`, so plugin and tests now share C++17. Avoid C++17 library features that need a newer macOS libc++ (`std::optional::value`, `std::visit`, `std::filesystem`, aligned new); `make check-rack` and the CI mac-x64 build catch most of it.
 - 2026-11-30. When logic in `<Slug>.cpp` `process()` decides behaviour the spec defines (mode detection, event order, delays), move it into the pure engine so `make test` covers it, because the Rack glue has no tests. (C++ review M4)
 
 ## Rack plumbing (`src/<Slug>/<Slug>.cpp`, `plugin.json`, persistence)
@@ -24,7 +24,7 @@ Rules for this file:
 - 2026-11-30. When writing `dataToJson` for a new module, include a `"dataVersion"` key from the first release, and fall back to the loaded param values when a key is missing, so later format changes can migrate. (VCV review 11)
 - 2026-11-30. When `onReset` (Initialize) re-rolls random internal state, make `onRandomize` do the same, because users expect Randomize to give a new random pattern. (VCV review 13, musician review P2-11)
 - 2026-11-30. When a module handles only channel 1, say "mono" in the port descriptions, and decide on polyphony before release, because poly cables silently lose channels 2 to 16 and adding polyphony later changes existing patches. (VCV review 6, musician review P2-10)
-- 2026-11-30. When a module needs to order events that come from the same source (clock and gate), handle it at sample level, not with a millisecond delay, because each Rack cable adds exactly one sample and a fixed 2 ms delay is audible as flamming. Also accept a reset that arrives a sample after the clock. (VCV review 7 and 8, musician review P1-2)
+- 2026-11-30. When a module must order events that come from the same source (clock and gate), keep any alignment delay short and make it a setting, because each Rack cable adds exactly one sample and a fixed 2 ms delay is audible as flamming. Moire: context-menu Clock/gate alignment, Off / 1 ms (default, the VCV voltage-standards reset window) / 2 ms. Also accept a reset that arrives just after the clock (Moire: 2 ms late-reset window). (VCV review 7 and 8, D2, musician review P1-2)
 - 2026-11-30. When adding lights, name them with `configLight`, because otherwise hovering a light shows no tooltip. (VCV review 16)
 
 ## Panel art (`tools/<Slug>/`, `res/<Slug>/`)

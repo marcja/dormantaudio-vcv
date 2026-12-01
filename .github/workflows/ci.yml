@@ -1,4 +1,4 @@
-# Every PR and every push to main: manifest checks, engine tests, and a build for all four platforms.
+# Every PR and every push to main: manifest checks, engine tests, an art check, and a build for all four platforms.
 # The check names (manifest, test (g++), test (clang++), build / <platform>) are required by the main ruleset.
 name: ci
 
@@ -26,15 +26,7 @@ jobs:
           fetch-depth: 0 # the slug check compares against the last release tag
           fetch-tags: true
       - name: Check plugin.json
-        run: |
-          if grep -qE '^check-manifest:' Makefile; then
-            make check-manifest
-          else
-            # Minimal checks until `make check-manifest` exists.
-            jq -e . plugin.json > /dev/null
-            jq -er '.version | test("^2\\.[0-9]+\\.[0-9]+$")' plugin.json
-            jq -er '[.slug, .modules[].slug] | all(test("^[A-Za-z0-9_-]+$"))' plugin.json
-          fi
+        run: make check-manifest
 
   test:
     name: test (${{ matrix.cxx }})
@@ -47,11 +39,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run engine tests
+          fetch-depth: 0 # make check includes the slug check against the last release tag
+          fetch-tags: true
+      - name: Run make check
         env:
           CXX: ${{ matrix.cxx }}
+        run: make check # the same checks agents run locally: tests + manifest
+
+  art:
+    name: art
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Committed art matches tools/*/panel.py
         run: |
-          if grep -qE '^check:' Makefile; then make check; else make test; fi
+          # Same as `make art`, without uv: the generators only need fontTools and the vendored Rack SVGs.
+          python3 -m venv /tmp/art && /tmp/art/bin/pip install -q fonttools
+          /tmp/art/bin/python tools/Moire/panel.py
+          git status --porcelain res/ src/ | tee /tmp/art.diff
+          if [ -s /tmp/art.diff ]; then
+            echo "::error::res/ or layout.hpp differ from what make art writes. Run make art and commit the result."
+            git diff --stat; exit 1
+          fi
 
   build:
     uses: ./.github/workflows/build.yml

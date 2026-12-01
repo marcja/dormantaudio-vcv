@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 ENGINE = """\
 // {slug} engine: pure and Rack-independent (docs/{slug}/SPEC.md).
-// C++11 (Rack builds plugins with -std=c++11), no allocation, no Rack includes, safe to call from the audio thread.
+// C++17 (the Makefile overrides Rack's -std=c++11), no allocation, no Rack includes, safe to call from the audio thread.
 #pragma once
 
 namespace {ns} {{

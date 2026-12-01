@@ -1,7 +1,7 @@
 """Writes test/Moire/moire-acceptance.vcv: the SPEC §11 test patch (see docs/Moire/ACCEPTANCE.md).
 
-Uses only VCV Fundamental, Audible Instruments (Branches) and Core. Port and parameter numbers come from those
-modules' sources (Fundamental 2.6, AudibleInstruments 2.0, Rack 2.6). Run: python3 test/Moire/make_acceptance_patch.py
+Uses only VCV's own free modules (Fundamental and Core) besides Moire. Port and parameter numbers come from those
+modules' sources (Fundamental 2.6.4, Rack 2.6). Run: python3 test/Moire/make_acceptance_patch.py
 """
 import json
 from pathlib import Path
@@ -25,25 +25,34 @@ def cable(out_mod, out_id, in_mod, in_id, color):
 
 F, F_V = "Fundamental", "2.6.4"
 M, M_V = "DormantAudio", "2.0.0"
-# Moire ids: inputs GATE 0, CLK 1, RST 2, INV 3, PLS 4, PHS 5; outputs A 0, B 1
+# Moire ids: inputs GATE 0, CLOCK 1, RESET 2, FLIP 3, PULSES 4, PHASE 5; outputs A 0, B 1
 GATE, CLK, A, B = 0, 1, 0, 1
 YELLOW, BLUE, RED, GREEN, PURPLE = "#f3d03f", "#0986ad", "#c91847", "#0c8e15", "#b74bb2"
 
 # ---- row 0: gate mode, audible. Random gates (8 Hz clock, 60% chance) -> Moire 1 -> two voices ----
+# Random gates from Fundamental only: on each clock's FALL (Logic's NOT B), Random draws a new 0-10 V value
+# (unipolar, SHAPE 0 so the stepped output jumps straight to it); Compare's A>B is high while it is above 4 V (60% of
+# clocks); Logic ANDs that with the clock square, so each chosen clock passes as one gate of the clock's own width.
+# Drawing on the fall means the comparison has settled half a period before the next clock rises: no glitch gates.
 lfo = mod(F, "LFO", F_V, 0, 0, {2: 3.0})                     # FREQ = log2(Hz): 8 Hz, sixteenths at 120 BPM
-branches = mod("AudibleInstruments", "Branches", "2.0.0", 10, 0, {0: 0.6})  # channel 1: 60% to A
-moire1 = mod(M, "Moire", M_V, 17, 0)
-vco_a = mod(F, "VCO", F_V, 22, 0, {2: 0.0})                  # FREQ in semitones from C4
-vco_b = mod(F, "VCO", F_V, 32, 0, {2: 7.0})                  # a fifth up
-adsr_a = mod(F, "ADSR", F_V, 42, 0, {0: 0.0, 1: 0.35, 2: 0.0, 3: 0.3})  # plucky: no sustain
-adsr_b = mod(F, "ADSR", F_V, 52, 0, {0: 0.0, 1: 0.35, 2: 0.0, 3: 0.3})
-vca = mod(F, "VCA", F_V, 62, 0)
-mixer = mod(F, "VCMixer", F_V, 68, 0)
-audio = mod("Core", "AudioInterface2", "2.6.6", 78, 0)
-scope1 = mod(F, "Scope", F_V, 84, 0)
+rnd = mod(F, "Random", F_V, 9, 0, {1: 0.0, 2: 1.0})          # SHAPE 0, OFFSET unipolar (PROB and RAND stay 100%)
+cmp_ = mod(F, "Compare", F_V, 18, 0, {0: 4.0})               # B offset 4 V: A > B on 60% of clocks
+logic = mod(F, "Logic", F_V, 23, 0)
+moire1 = mod(M, "Moire", M_V, 28, 0)
+vco_a = mod(F, "VCO", F_V, 32, 0, {2: 0.0})                  # FREQ in semitones from C4
+vco_b = mod(F, "VCO", F_V, 41, 0, {2: 7.0})                  # a fifth up
+adsr_a = mod(F, "ADSR", F_V, 50, 0, {0: 0.0, 1: 0.35, 2: 0.0, 3: 0.3})  # plucky: no sustain
+adsr_b = mod(F, "ADSR", F_V, 59, 0, {0: 0.0, 1: 0.35, 2: 0.0, 3: 0.3})
+vca = mod(F, "VCA", F_V, 68, 0)
+mixer = mod(F, "VCMixer", F_V, 74, 0)
+audio = mod("Core", "AudioInterface2", "2.6.6", 84, 0)
+scope1 = mod(F, "Scope", F_V, 96, 0)
 
-cable(lfo, 3, branches, 0, YELLOW)            # LFO SQR -> Branches IN1
-cable(branches, 0, moire1, GATE, YELLOW)      # Branches OUT1A (random gates) -> Moire GATE
+cable(rnd, 0, cmp_, 0, YELLOW)                # Random STEPPED -> Compare A
+cable(cmp_, 6, logic, 0, YELLOW)              # Compare A>B -> Logic A
+cable(lfo, 3, logic, 1, YELLOW)               # LFO SQR -> Logic B
+cable(logic, 1, rnd, 2, YELLOW)               # Logic NOT B (clock fall) -> Random TRIG
+cable(logic, 4, moire1, GATE, YELLOW)         # Logic AND (random gates) -> Moire GATE
 cable(moire1, A, adsr_a, 4, RED)              # A -> ADSR A gate
 cable(moire1, B, adsr_b, 4, BLUE)             # B -> ADSR B gate
 cable(vco_a, 2, vca, 2, GREEN)                # VCO A saw -> VCA IN1
@@ -70,7 +79,7 @@ cable(lfo, 3, seq, 1, YELLOW)                 # LFO SQR -> SEQ3 CLOCK
 cable(seq, 1, vca2, 2, GREEN)                 # SEQ3 CV row 1 (levels) -> VCA IN1
 cable(seq, 0, vca2, 1, GREEN)                 # SEQ3 TRIG (gates) -> VCA LIN1: level x gate
 cable(vca2, 0, moire2, GATE, YELLOW)          # velocity-level gates -> Moire 2 GATE
-cable(lfo, 3, moire2, CLK, YELLOW)            # clock -> Moire 2 CLK (clock mode)
+cable(lfo, 3, moire2, CLK, YELLOW)            # clock -> Moire 2 CLOCK (clock mode)
 cable(moire2, A, scope2, 0, RED)              # scope 2: A and B levels
 cable(moire2, B, scope2, 1, BLUE)
 cable(vca2, 0, scope3, 0, YELLOW)             # scope 3: the incoming gates, and A for comparison

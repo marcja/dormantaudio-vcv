@@ -36,7 +36,8 @@ inline int semitones(float cv, int lim) {
 }
 
 inline int stepsFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
-inline int strideFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
+// Stride is its own knob in VCV, 1..16 (§6.3).
+inline int strideFrom(float count) { int n = (int)std::round(count); return n < 1 ? 1 : n > MAX_LEN ? MAX_LEN : n; }
 // Absolute count 0..16, clamped to S, in every pattern (§3). With `relative` (context-menu option), the full
 // knob and CV range spans 0..S instead, so there is no dead zone at short lengths.
 // Stepped CV: the knob is rounded on its own, then whole semitones are added, so the CV boundaries don't move
@@ -61,6 +62,9 @@ inline int phaseFrom(float frac, float cv, int S, CvScale scale = CV_CONTINUOUS)
 	}
 	return (int)std::floor(wrap01(frac + finiteOr0(cv) / CV_FULL) * S) % S;
 }
+// The PHASE knob (VCV) is a fraction 0..1. Full clockwise must be the last step, not wrap to 0 like full
+// counter-clockwise, so the knob's own part stays just below 1. CV added in phaseFrom still wraps.
+inline float phaseKnob(float knob) { return knob < 0.f ? 0.f : knob < 0.999999f ? knob : 0.999999f; }
 
 // Fisher–Yates over steps 0..15. `rng()` returns a float in [0, 1).
 template <class Rng>
@@ -119,7 +123,7 @@ inline int visit(int k, int stride, int S) {
 
 // ---- stepping and routing (§4–§6) ----
 
-enum Route : uint8_t { ROUTE_SPLIT = 0, ROUTE_ACCENT = 1, ROUTE_SWAP = 2 }; // panel order is Accent, Split, Swap (Moire.cpp routeFrom)
+enum Route : uint8_t { ROUTE_ACCENT = 0, ROUTE_SPLIT = 1, ROUTE_SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
 
 // Resolved parameters for one moment: knobs + CV already mapped.
 struct Params {
@@ -208,100 +212,53 @@ inline float stepLight(int i, const Steps& pat, const Params& p, const Engine& e
 	return pat[i] != p.swap ? 1.f : LED_DIM;
 }
 
-// ---- controls: RESET/SHIFT button, Shift edits, catch-up (§6.2, §6.3) ----
-// Knob values are physical positions 0..1. The stored values are what the module actually uses.
-struct Controls {
-	static constexpr float LATCH_TIME = 2.f;  // s held without turning -> Shift latches (VCV only)
-	static constexpr float CATCH_WINDOW = 0.02f;
+// ---- RESET / SHIFT button in VCV (§6.3): short press = reset, long press = toggle Shift ----
+struct ResetButton {
+	static constexpr float LONG_PRESS = 2.f; // seconds held -> Shift toggles (while still held)
 
-	// Stored values (persisted)
-	float plsStored = 0.5f, stepsStored = 1.f; // primaries
-	float phaseFrac = 0.f;                   // secondary of STEPS, wraps
-	float strideNorm = 0.f;                  // secondary of PULSES, clamps; strideFrom(0) = 1
-	bool catchPls = false, catchSteps = false; // knob must pass its stored value before it works again
-	bool latched = false;
-
-	// Transient
-	bool primed = false;      // first process() only records knob positions
-	float lastPls = 0.f, lastSteps = 0.f;
-	bool down = false;        // physical button state last time
-	bool held = false;        // button down as a Shift hold (not the press that exits or made a latch)
-	bool exitPress = false;   // the current press exits a latched Shift: no reset on release
-	bool moved = false;       // a knob was turned during this hold
+	bool down = false;    // button state last time
+	bool toggled = false; // this press has already toggled Shift, so its release does not reset
 	float holdTime = 0.f;
 
-	bool shift(bool kbdShift) const { return held || latched || kbdShift; }
+	struct Event { bool reset = false, toggleShift = false; };
 
-	// Latch or release Shift directly (context menu). Never resets.
-	void setLatched(bool on) {
-		latched = on;
-		held = false;
-		exitPress = down; // a press still in progress must not reset on release
-	}
-
-	// Make stored values follow the knobs (Initialize, Randomize, first use).
-	void sync(float plsKnob, float stepsKnob) {
-		plsStored = lastPls = plsKnob; stepsStored = lastSteps = stepsKnob;
-		catchPls = catchSteps = false; primed = true;
-	}
-
-	// Call every sample (or block). Returns true when a reset should fire.
-	bool process(float dt, bool buttonDown, bool kbdShift, float plsKnob, float stepsKnob) {
-		bool reset = false;
-		if (buttonDown && !down) {                    // press
-			if (latched) { latched = false; exitPress = true; }
-			else { held = true; moved = false; holdTime = 0.f; }
-		} else if (!buttonDown && down) {             // release
-			if (exitPress) exitPress = false;
-			else if (held && !moved) reset = true;     // a plain short press resets, on release
-			held = false;
-		} else if (held) {                            // still held
+	// Call every sample (or block). A press shorter than LONG_PRESS resets on release, whatever the Shift state.
+	Event process(float dt, bool buttonDown) {
+		Event e;
+		if (buttonDown && !down) { holdTime = 0.f; toggled = false; }  // press
+		else if (buttonDown) {                                         // still held
 			holdTime += dt;
-			if (holdTime >= LATCH_TIME && !moved) { latched = true; held = false; } // release won't reset
+			if (!toggled && holdTime >= LONG_PRESS) { toggled = true; e.toggleShift = true; }
 		}
+		else if (down && !toggled) e.reset = true;                     // release of a short press
 		down = buttonDown;
-
-		if (!primed) { lastPls = plsKnob; lastSteps = stepsKnob; primed = true; }
-		bool sh = shift(kbdShift);
-		knob(plsKnob, lastPls, plsStored, catchPls, sh, [&](float d) { strideNorm = clamp01(strideNorm + d); });
-		knob(stepsKnob, lastSteps, stepsStored, catchSteps, sh, [&](float d) { phaseFrac = wrap01(phaseFrac + d); });
-		return reset;
+		return e;
 	}
 
-private:
-	template <class Secondary>
-	void knob(float now, float& last, float& stored, bool& catching, bool sh, Secondary&& secondary) {
-		float d = now - last;
-		if (d == 0.f) return;
-		if (sh) {                         // Shift: move the secondary relatively; primary stays frozen
-			secondary(d);
-			catching = true;
-			moved = true;
-		} else if (catching) {            // catch-up: wait until the knob passes the stored value
-			if ((last - stored) * (now - stored) <= 0.f || std::fabs(now - stored) < CATCH_WINDOW) {
-				catching = false;
-				stored = now;
-			}
-		} else {
-			stored = now;
-		}
-		last = now;
-	}
+	// A press that may still become a long press (the cycle LED shows it dimly).
+	bool holding() const { return down && !toggled; }
 };
 
-// ---- fixed 2 ms delay for GATE in clock mode (SPEC §4.2 implementation note) ----
+// ---- clock/gate alignment: GATE delay in clock mode (SPEC §4.2 implementation note) ----
 struct DelayLine {
 	static constexpr int MAX = 1600; // 2 ms at 768 kHz = 1536 samples
 	std::array<float, MAX> buf{};
-	int n = 96, pos = 0;
-	void setSampleRate(float sr) {
-		int m = (int)std::round(0.002f * sr);
-		n = m < 1 ? 1 : m > MAX ? MAX : m;
-		pos = 0;
-		buf.fill(0.f);
+	int n = 48, pos = 0;             // n = 0: no delay
+	// Delay in seconds (0 = off, at most 2 ms). Clears the line.
+	void setTime(float seconds, float sr) {
+		int m = seconds > 0.f ? (int)std::round(seconds * sr) : 0;
+		if (seconds > 0.f && m < 1) m = 1;
+		if (m > MAX) m = MAX;
+		n = m;
+		clear();
 	}
+	void clear() { fill(0.f); }
+	// Every delayed sample becomes v. Used when clock mode starts, so the delayed copy doesn't replay an edge that
+	// was already seen undelayed.
+	void fill(float v) { buf.fill(v); pos = 0; }
 	// Feed every sample, whatever the mode, so the line is never stale.
 	float process(float in) {
+		if (n == 0) return in;
 		float out = buf[pos];
 		buf[pos] = in;
 		pos = (pos + 1) % n;

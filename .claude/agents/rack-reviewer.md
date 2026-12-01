@@ -24,7 +24,7 @@ plumbing" and "Panel art" groups of `docs/agents/LESSONS.md`, then the diff.
 4. **Rack conventions.** `configParam`/`configSwitch`/`configInput`/`configOutput`/`configLight`/
    `configBypass` for every control; switch value 0 is the leftmost or top position; no repurposed
    Shift/Ctrl drag modifiers; mono vs poly handled or stated; module browser (`module == nullptr`) safe.
-5. **Build.** Shared headers stay C++11-clean (Rack builds with `-std=c++11`); no Rack includes in
+5. **Build.** Shared headers build as C++17 (the Makefile overrides compile.mk's `-std=c++11`); avoid C++17 library features that need a newer macOS libc++; no Rack includes in
    `engine.hpp`; everything except `model<Slug>` in an anonymous namespace.
 6. **Panel and manifest.** Panel SVGs come from the generator (no hand edits), have no `<text>`, and match the
    module's HP. `plugin.json` tags are valid Rack tags. Derived Rack art is listed in `LICENSE-art.md`.
