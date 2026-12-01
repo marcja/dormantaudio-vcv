@@ -83,5 +83,5 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 | 7.3 | With Moire 2 in gate mode (CLOCK unpatched) and a long gate held, patch CLOCK. | The held gate is not cut or doubled on A or B. | |
 | 7.4 | Bypass Moire 1 (Ctrl+E). | Every gate comes out of A; B is silent. | |
 | 7.5 | Bypass Moire 2 with GATE unpatched (clock only). | The clock comes out of A; B is silent. | |
-| 7.6 | Hover over the step LEDs, the pills and the button. | Tooltips: "Step n", "A output", "B output", "Cycle start / Shift". The lit pills glow with a rounded halo. | |
+| 7.6 | Hover over the step LEDs, the pills and the button. | Tooltips (Rack adds " light" and the brightness): "Step n light", "A output light", "B output light", "Cycle start / Shift light". At the button's edge, outside its light: "Reset (hold 2 s: Shift on/off)". The lit pills glow with a rounded halo. | |
 | 7.7 | Right-click the PATTERN and ROUTE switches. | The menu lists the positions left to right, in panel order (Burst, Euclid, Random; Accent, Split, Swap), and clicking the switch steps left → centre → right. | |
