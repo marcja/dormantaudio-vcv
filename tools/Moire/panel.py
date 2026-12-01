@@ -4,7 +4,7 @@ Rack can't draw SVG <text>, so all text is outlined here with fontTools.
 Run: make art   (uses `uv run --with fonttools`)
 Font: Barlow Condensed (SIL Open Font License, tools/fonts/OFL.txt).
 The chrome toggle is Rack's own Befaco switch art (VCV component library, CC BY-NC 4.0), recoloured and scaled;
-the jacks and knob backs are Rack's PJ301M and Befaco tiny knob, each with its nut turned to its own angle.
+the jacks and knob backs are Rack's PJ301M (PJ301M-dark for the outputs) and Befaco tiny knob, each with its nut turned to its own angle.
 They are read from the Rack install, set RACK_SYSTEM if Rack lives elsewhere.
 """
 import math
@@ -246,7 +246,7 @@ def layout_hpp():
 namespace layout {{
 constexpr float JACK_X[2] = {{{v(JACK_X)}}};
 constexpr float PILL_Y = {PILL_Y:.3f}f;
-constexpr float JACK_Y[4] = {{{v(ROWS)}}}; // outputs, then GATE/CLOCK, RESET/INVERT, PULSES/PHASE
+constexpr float JACK_Y[4] = {{{v(ROWS)}}}; // outputs, then GATE/CLOCK, RESET/FLIP, PULSES/PHASE
 constexpr float LED_X0 = {X(5.2):.3f}f, LED_Y0 = {LED_Y0:.3f}f, LED_PITCH_X = {LED_PITCH * SX:.3f}f, LED_PITCH_Y = {LED_PITCH:.3f}f;
 constexpr float SWITCH_X[2] = {{{v(JACK_X)}}};
 constexpr float SWITCH_Y = {SW_Y:.3f}f;
@@ -273,7 +273,7 @@ def panel():
     b.append(text("MOIRE", W / 2, 4.4, 3.1, track=0.4, face=BOLD))
 
     # input legends; outputs are named by their backlit pills (drawn by the module)
-    for y, l, r in [(ROWS[1], "GATE", "CLOCK"), (ROWS[2], "RESET", "INVERT"), (ROWS[3], "PULSES", "PHASE")]:
+    for y, l, r in [(ROWS[1], "GATE", "CLOCK"), (ROWS[2], "RESET", "FLIP"), (ROWS[3], "PULSES", "PHASE")]:
         b.append(text(l, JACK_X[0], above(y, JACK_R), LEGEND))
         b.append(text(r, JACK_X[1], above(y, JACK_R), LEGEND))
     # GATE is normalled to CLOCK: an arrow between the two jacks
@@ -305,12 +305,21 @@ def panel():
 
 # ---- components ----
 def path_points(d):
-    """The end points of a path's segments (M/L/C/S, absolute or relative): enough to bound Befaco's round blobs."""
+    """The end points of a path's segments (M/L/H/V/C/S, absolute or relative): enough to bound Befaco's round blobs."""
     xs, ys, x, y, sx, sy = [], [], 0.0, 0.0, 0.0, 0.0
-    for cmd, args in re.findall(r"([MLCSmlcsZz])([^MLCSmlcsZz]*)", d):
+    for cmd, args in re.findall(r"([MLHVCSmlhvcsZz])([^MLHVCSmlhvcsZz]*)", d):
         n = [float(v) for v in re.findall(r"-?\d*\.?\d+", args)]
         if cmd in "Zz":
             x, y = sx, sy
+            continue
+        if cmd in "HhVv":
+            for v in n:
+                if cmd == "H": x = v
+                elif cmd == "h": x += v
+                elif cmd == "V": y = v
+                else: y += v
+                xs.append(x)
+                ys.append(y)
             continue
         step = {"M": 2, "m": 2, "L": 2, "l": 2, "C": 6, "c": 6, "S": 4, "s": 4}[cmd]
         for k in range(0, len(n), step):
@@ -348,8 +357,9 @@ def turn_nut(src, angle):
         xs, ys = path_points(m.group(1))
         return turned(m.group(0), (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, angle)
 
+    # the bar is drawn 'l20.7,0.0' (PJ301M, knob, switch) or 'h20.7' (PJ301M-dark)
     # the knob's art carries a second copy of everything (an unused off-page layer): turn every bar
-    src, n = re.subn(r'<path\b[^>]*?\sd="([^"]*l2\d\.\d+,0\.0[^"]*)"[^>]*/>', turn, src, flags=re.S)
+    src, n = re.subn(r'<path\b[^>]*?\sd="([^"]*(?:l2\d\.\d+,0\.0|h2\d\.\d)[^"]*)"[^>]*/>', turn, src, flags=re.S)
     assert n >= 1
     return src
 
@@ -473,8 +483,8 @@ print(f"LED gap {LED_GAP:.2f} mm, gaps above/below the controls {GAP_ABOVE:.2f}/
 for n, nut in enumerate(SWITCH_NUTS):
     for i in range(3):
         write(f"ChromeSwitch{n}_{i}.svg", chrome_switch(i, nut))
-for n, nut in enumerate(JACK_NUTS):
-    write(f"Jack_{n}.svg", turn_nut(component("PJ301M.svg"), nut))
+for n, nut in enumerate(JACK_NUTS):  # Jack_0 and Jack_1 are the A and B outputs: Rack's dark-centre jack
+    write(f"Jack_{n}.svg", turn_nut(component("PJ301M-dark.svg" if n < 2 else "PJ301M.svg"), nut))
 for n, nut in enumerate(KNOB_NUTS):
     write(f"KnobBg_{n}.svg", knob_bg(nut))
 write("KnobPointer.svg", knob_pointer())

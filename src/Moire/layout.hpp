@@ -4,7 +4,7 @@
 namespace layout {
 constexpr float JACK_X[2] = {5.283f, 15.037f};
 constexpr float PILL_Y = 8.750f;
-constexpr float JACK_Y[4] = {14.500f, 25.940f, 37.380f, 48.820f}; // outputs, then GATE/CLOCK, RESET/INVERT, PULSES/PHASE
+constexpr float JACK_Y[4] = {14.500f, 25.940f, 37.380f, 48.820f}; // outputs, then GATE/CLOCK, RESET/FLIP, PULSES/PHASE
 constexpr float LED_X0 = 5.283f, LED_Y0 = 59.450f, LED_PITCH_X = 3.251f, LED_PITCH_Y = 3.200f;
 constexpr float SWITCH_X[2] = {5.283f, 15.037f};
 constexpr float SWITCH_Y = 83.025f;

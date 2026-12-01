@@ -1,0 +1,125 @@
+# Moire
+
+**Dormant Audio · 4HP gate masker / rhythmic switch for VCV Rack 2**
+
+<img src="panel.png" alt="Moire panel" width="160" align="right">
+
+Moire takes one stream of gates and splits it in two. Each gate goes to **A** or to **B** according to a step pattern, so A plays some of the notes and B plays the rest. Turn **PULSES** and notes are removed from A or put back, one at a time and always in the same order. Turn it back and you get the same notes back.
+
+Moire only routes. It never makes new gates, never changes their length or voltage, and never cuts a held gate in half. A 3 V velocity gate comes out of A or B at 3 V.
+
+Use it to thin a busy random rhythm into something sparser, to split a line between two voices that answer each other, or to pull an accent lane out of a sequence.
+
+*The panel image is a render of the panel art, so the lights are only approximate.*
+
+## Quick start
+
+1. Patch a gate stream (a sequencer's gate, or a random gate source) into **GATE**.
+2. Patch **A** to one voice's envelope and **B** to another's.
+3. Sweep **PULSES**. With the default EUCLID pattern, 16 steps and 8 pulses, A gets every other gate and B gets the rest.
+
+## Controls
+
+### Jacks
+
+| Jack | What it does |
+|---|---|
+| **A** (out) | Gates on the steps the pattern lets through. |
+| **B** (out) | The gates A didn't get. In ACCENT mode, every gate. |
+| **GATE** | The notes to route. Their voltage is passed on unchanged. |
+| **CLOCK** | Optional. When patched, the pattern steps on CLOCK instead of on each gate (see *Gate mode and clock mode*). The arrow on the panel shows that GATE is normalled to CLOCK. |
+| **RESET** | A rising edge restarts the pattern: the next step is step 1. |
+| **FLIP** | While high, A and B trade places. |
+| **PULSES** | CV added to the PULSES knob. |
+| **PHASE** | CV added to Phase. It wraps, so a ramp rotates the pattern round and round. |
+
+The outputs have dark centres; the inputs are all silver. The **A** and **B** pills above the outputs light with each gate, brighter for higher voltages.
+
+All jacks are mono. With a poly cable, Moire uses channel 1.
+
+### Knobs, switches, button
+
+| Control | What it does |
+|---|---|
+| **PULSES** | How many steps send their gate to A. 0 = everything to B; all the way up = everything to A. Grey legend: **STRIDE** (with Shift). |
+| **STEPS** | Pattern length, 1 to 16 steps. Grey legend: **PHASE** (with Shift). |
+| **PATTERN** switch (left, dot icons) | How the pulses are spread over the steps: **Burst** (left), **Euclid** (middle), **Random** (right). |
+| **ROUTE** switch (right, line icons) | **Accent** (left): A = pattern steps, B = every gate. **Split** (middle, default): A = pattern steps, B = the rest. **Swap** (right): the other way round. |
+| **RESET / SHIFT** button | Short press: reset. Hold 2 s: latch Shift (the button blinks). |
+| **LED grid** | The 16 steps, read left to right, top to bottom. Bright = goes to A, dim = goes to B, dark = beyond STEPS. The current step blinks. |
+
+Hover over a knob to see the values Moire is actually using, CV included, for example "Pulses: 5 of 8 · Shift: Stride 3".
+
+## The three patterns
+
+- **Burst**: the pulses are one unbroken run from step 1. Raising PULSES makes the run longer.
+- **Euclid**: the pulses are spread as evenly as possible (3 in 8 gives the tresillo, x..x..x.). Changing PULSES can move existing hits; that's the nature of Euclidean rhythms.
+- **Random**: Moire keeps a random ranking of the 16 steps. PULSES lets through the first *n* steps in that ranking. Raising PULSES only adds steps and lowering it only removes them, always in the same order, so a sweep is repeatable. The ranking stays until you re-roll it (see *Reset and re-roll*) and is saved with the patch.
+
+Euclid always starts with a hit on step 1. For some pulse counts its rotation differs from other Euclidean modules (5 in 8 gives x.x.xx.x rather than x.xx.xx.); use PHASE to rotate it.
+
+## Phase and Stride (Shift)
+
+- **Phase** rotates the pattern around the steps. One full turn of STEPS with Shift on is one full rotation.
+- **Stride** changes the order the steps are played in. Stride 1 is the normal order. Stride 3 plays steps 1, 4, 7, … and wraps so every step is still played once per cycle. The pattern's density and length don't change, only the order. Stride is taken modulo STEPS, so some values act the same; the PULSES tooltip says so ("Stride 9 (acts as 1 at 8 steps)").
+
+To set them:
+
+- Hold the button 2 s (it blinks), then turn **STEPS** for Phase and **PULSES** for Stride. Press the button again to leave Shift. Or use **Shift** in the right-click menu.
+- Or hold the button and turn a knob, then let go. That doesn't reset.
+- Or hold the keyboard Shift key while dragging a knob.
+
+After a Shift edit, the knob you turned no longer points at its own value. It does nothing until you turn it past the value Moire is using (the tooltip says "turn past stored value"), then it takes over again.
+
+## Gate mode and clock mode
+
+- **Gate mode** (CLOCK unpatched): each gate is one step. Rests don't count.
+- **Clock mode** (CLOCK patched): each clock is one step, rests included, so the pattern stays locked to the bar. Gates on GATE are routed by the current step. In clock mode A and B are 2 ms later than GATE, so that a clock and a gate that arrive together are always handled clock first.
+- **Clock only** (CLOCK patched, GATE unpatched): the clock pulses themselves are routed, and Moire becomes a gate generator: pattern steps on A, the rest on B.
+
+Gates are detected from 0.4 V, so quiet velocity notes still count in gate mode. Notes below 0.4 V don't step the pattern, but they still pass to whichever output is selected. If your quiet notes must step the pattern, use clock mode.
+
+Legato sources (MIDI-CV with the gate held across tied notes) give no new gate edge, so they don't step the pattern in gate mode. Use CLOCK for those.
+
+## Reset and re-roll
+
+- **RESET** jack or a short press: the next step is step 1. The cycle LED in the button flashes on step 1.
+- A reset that arrives up to 2 ms after a clock or gate counts for that step, which becomes step 1. This keeps Moire in time when the reset comes through a longer cable chain than the clock.
+- **Reset never changes the Random pattern**, so you can reset every bar and keep it.
+- To get a new Random pattern: right-click → **Re-roll random pattern**, or **Randomize** the module.
+- If you'd rather have every reset re-roll in Random mode, tick **Reset also re-rolls (Random)** in the right-click menu.
+
+RESET and FLIP fire at 1 V and release below 0.1 V, the usual VCV trigger levels.
+
+## CV
+
+PULSES and PHASE CV are added to the knob, with ±5 V covering the whole range. No attenuators.
+
+- **PULSES**: +5 V adds the whole knob range, so with the knob at noon, +2.5 V is already at the top. The result stops at 0 and at the maximum.
+- **PHASE**: +5 V is one full rotation and it wraps. A ±5 V saw (10 V peak to peak) rotates the pattern twice per LFO cycle; a 0–5 V ramp rotates it once.
+
+## Right-click menu
+
+| Item | What it does |
+|---|---|
+| **Shift (knobs edit Stride and Phase)** | Latches Shift on or off. No reset. |
+| **Re-roll random pattern** | New random ranking for the Random pattern. |
+| **Reset also re-rolls (Random)** | Off by default. When on, each reset in Random mode also re-rolls. |
+| **Pulses range** | **0–16 (absolute)**, the default: PULSES counts 0 to 16, capped at STEPS. With 4 steps, everything above about a quarter of the knob gives 4 pulses. **0–Steps (relative)**: the whole knob and CV range spans 0 to STEPS, so short patterns get the whole knob. |
+
+Initialize sets the knobs, switches and menu options back to default and makes a new random ranking.
+
+Bypass sends GATE straight to A; B is silent.
+
+## Patch ideas
+
+1. **Thin a random stream.** A random gate source (Bernoulli gate, chaos) into GATE, A to a voice. Random pattern, 16 steps. Sweep PULSES slowly: notes drop out one at a time and come back in the same order.
+2. **Call and response.** A to one voice, B to another. SPLIT. Every gate plays on exactly one of the two voices. Patch a slow square into FLIP to swap the parts every few bars.
+3. **Accent lane.** ACCENT mode. B to the main envelope (every note), A to a second envelope that opens a filter or adds a layer, so pattern steps are accented. Euclid with 3 or 5 pulses in 8 works well.
+4. **Locked to the bar.** Sequencer gate into GATE and its clock into CLOCK, RESET from the clock module's reset. Moire now counts rests too, so the pattern stays on the beat whatever the sequencer plays.
+5. **Gate generator.** Clock into CLOCK, GATE unpatched. A and B are two complementary rhythms from one clock. A slow ramp into PHASE makes them rotate.
+
+## More detail
+
+- [SPEC.md](SPEC.md): the exact behaviour, for checking edge cases.
+- [ACCEPTANCE.md](ACCEPTANCE.md): a test patch and a checklist that walks through every feature.
