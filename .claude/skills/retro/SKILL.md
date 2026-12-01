@@ -1,6 +1,6 @@
 ---
 name: retro
-description: End-of-task retrospective for this repo. Use when a task or PR is finishing, when Marc corrects you, or when asked to "retro" or "prune lessons". Proposes entries for docs/agents/LESSONS.md and promotes recurring ones into AGENTS.md or checks.
+description: End-of-task retrospective for this repo. Use when a task or PR is finishing, when the maintainer corrects you, or when asked to "retro" or "prune lessons". Proposes entries for docs/agents/LESSONS.md and promotes recurring ones into AGENTS.md or checks.
 ---
 
 # Retro
@@ -11,7 +11,7 @@ Goal: the next agent does not repeat this session's mistakes. Keep it short; mos
 
 Look back over this session for:
 - a `make check`, CI or hook failure you had to fix;
-- a correction or redirection from Marc;
+- a correction or redirection from the maintainer;
 - an assumption that turned out wrong;
 - something that took several attempts or a lot of reading to find out.
 
@@ -25,7 +25,7 @@ Each entry goes under the matching area heading in `docs/agents/LESSONS.md`, in 
 `- YYYY-MM-DD. When <situation>, <do this>, because <reason>. (<PR or commit link>)`
 
 The situation must be recognizable before the mistake happens ("When adding a param to a module", not "When
-the test failed"). Use today's date. Add the entries in the same PR as the work, so Marc reviews them with it.
+the test failed"). Use today's date. Add the entries in the same PR as the work, so the maintainer reviews them with it.
 
 ## 3. Promote what keeps coming back
 
