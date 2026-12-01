@@ -5,7 +5,8 @@ Run: make art   (uses `uv run --with fonttools`)
 Font: Barlow Condensed (SIL Open Font License, tools/fonts/OFL.txt).
 The chrome toggle is Rack's own Befaco switch art (VCV component library, CC BY-NC 4.0), recoloured and scaled;
 the jacks and knob backs are Rack's PJ301M (PJ301M-dark for the outputs) and Befaco tiny knob, each with its nut turned to its own angle.
-They are read from the Rack install, set RACK_SYSTEM if Rack lives elsewhere.
+They are read from tools/Moire/vendor/ (copied from VCVRack/Rack, see its README). Set RACK_SYSTEM to read them from a
+Rack install instead.
 """
 import math
 import os
@@ -20,7 +21,8 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parents[2]  # repo root (this file is tools/Moire/panel.py)
 RES = ROOT / "res" / "Moire"
 FONTS = ROOT / "tools" / "fonts"
-RACK_SYSTEM = Path(os.environ.get("RACK_SYSTEM", "/Applications/VCV Rack 2 Free.app/Contents/Resources"))
+VENDOR = Path(__file__).resolve().parent / "vendor"  # Rack component SVGs this script reads
+RACK_SYSTEM = os.environ.get("RACK_SYSTEM")             # optional: read them from a Rack install instead
 
 W, H = 20.32, 128.5
 SX = W / 20.0  # layout E is drawn on a 20 mm panel; Rack's 4HP is 20.32 mm
@@ -127,6 +129,10 @@ def route_icon(x, y, kind):
 # the face's highlight opacity, and the pointer dot. The switch levers use the same colours.
 KNOB_RIM, KNOB_SIDE, KNOB_FACE = ("#202022", "#0c0c0d"), ("#5a5a5c", "#2a2a2c"), ("#3a3a3c", "#252528")
 KNOB_SHINE, KNOB_DOT = 0.2, "#f2efe8"
+# Shift knobs (Stride, Phase): the same knob with an amber cap, the colour of the lit output pills, and a dark dot.
+# They sit where PULSES and STEPS are and are shown instead of them while Shift is on.
+SHIFT_RIM, SHIFT_SIDE, SHIFT_FACE = ("#6b4a0e", "#2e1f05"), ("#f0b850", "#9c6c1c"), ("#d69a34", "#b5801f")
+SHIFT_SHINE, SHIFT_DOT = 0.3, "#1b1b1d"
 LEGEND = 2.2                       # font size of every legend
 CAP = LEGEND * SEMI.cap            # capital height of a legend
 LINE_GAP = 0.55                    # between the two lines of a knob or button legend
@@ -380,7 +386,8 @@ SWITCH_NUTS = [a + 90 for a in SWITCH_NUTS]               # the switch art is tu
 
 
 def component(name):
-    return (RACK_SYSTEM / "res" / "ComponentLibrary" / name).read_text()
+    base = Path(RACK_SYSTEM) / "res" / "ComponentLibrary" if RACK_SYSTEM else VENDOR
+    return (base / name).read_text()
 
 
 def restop(src, gid, top, bottom):
@@ -390,19 +397,19 @@ def restop(src, gid, top, bottom):
     return src[:m.start()] + g + src[m.end():]
 
 
-def knob_bg(nut):
-    """Rack's Befaco tiny knob back (bezel and cap; only the pointer dot turns), with a black cap."""
+def knob_bg(nut, colours=(KNOB_RIM, KNOB_SIDE, KNOB_FACE), shine=KNOB_SHINE):
+    """Rack's Befaco tiny knob back (bezel and cap; only the pointer dot turns), with a black cap by default."""
     src = turn_nut(component("BefacoTinyKnobWhite_bg.svg"), nut)
-    for gid, (top, bottom) in (("path109732_7_", KNOB_RIM), ("path109732_8_", KNOB_SIDE), ("path109732_9_", KNOB_FACE)):
+    for gid, (top, bottom) in zip(("path109732_7_", "path109732_8_", "path109732_9_"), colours):
         src = restop(src, gid, top, bottom)
-    return src.replace('<ellipse opacity="0.9" fill="url(#SVGID_8_)"', f'<ellipse opacity="{KNOB_SHINE}" fill="url(#SVGID_8_)"')
+    return src.replace('<ellipse opacity="0.9" fill="url(#SVGID_8_)"', f'<ellipse opacity="{shine}" fill="url(#SVGID_8_)"')
 
 
-def knob_pointer():
+def knob_pointer(dot=KNOB_DOT):
     src = component("BefacoTinyPointBlack.svg")
-    dot = '<circle fill="#383838" cx="12.71435"'
-    assert dot in src
-    return src.replace(dot, f'<circle fill="{KNOB_DOT}" cx="12.71435"')
+    old = '<circle fill="#383838" cx="12.71435"'
+    assert old in src
+    return src.replace(old, f'<circle fill="{dot}" cx="12.71435"')
 
 
 def upright_light(src):
@@ -435,7 +442,7 @@ def upright_light(src):
 
 
 def chrome_switch(i, nut):
-    """Rack's Befaco 3-way toggle, scaled and turned on its side (the lever's top position, value 2, points left),
+    """Rack's Befaco 3-way toggle, scaled and turned on its side (Befaco's top position, its value 2, points left),
     with the red lever recoloured like the knob caps; the base and nut stay chrome."""
     src = upright_light(turn_nut(component(f"BefacoSwitch_{i}.svg"), nut))
     for red, grey in (("#ED0000", KNOB_SIDE[0]), ("#C40D0D", KNOB_FACE[0]), ("#A10000", KNOB_FACE[1]), ("#730000", KNOB_RIM[1])):
@@ -481,13 +488,15 @@ write("Moire.svg", panel())
 (ROOT / "src" / "Moire" / "layout.hpp").write_text(layout_hpp())
 print(f"LED gap {LED_GAP:.2f} mm, gaps above/below the controls {GAP_ABOVE:.2f}/{GAP_BELOW:.2f} mm, LED centre {LEDS_TOP + LEDS_H / 2:.2f}")
 for n, nut in enumerate(SWITCH_NUTS):
-    for i in range(3):
-        write(f"ChromeSwitch{n}_{i}.svg", chrome_switch(i, nut))
+    for v in range(3):  # file suffix = switch value; value 0 is the lever left, which is Befaco's value 2
+        write(f"ChromeSwitch{n}_{v}.svg", chrome_switch(2 - v, nut))
 for n, nut in enumerate(JACK_NUTS):  # Jack_0 and Jack_1 are the A and B outputs: Rack's dark-centre jack
     write(f"Jack_{n}.svg", turn_nut(component("PJ301M-dark.svg" if n < 2 else "PJ301M.svg"), nut))
 for n, nut in enumerate(KNOB_NUTS):
     write(f"KnobBg_{n}.svg", knob_bg(nut))
+    write(f"KnobBgShift_{n}.svg", knob_bg(nut, (SHIFT_RIM, SHIFT_SIDE, SHIFT_FACE), SHIFT_SHINE))
 write("KnobPointer.svg", knob_pointer())
+write("KnobPointerShift.svg", knob_pointer(SHIFT_DOT))
 write("Button_0.svg", reset_button(False))
 write("Button_1.svg", reset_button(True))
 write("PillA.svg", pill_letter("A"))

@@ -49,7 +49,7 @@ fi
 
 CXX=${CXX:-c++}
 # Same language level and warnings as Rack's compile.mk; src/ first, because Rack also has a plugin.hpp.
-flags=(-std=c++11 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Werror -DARCH_LIN -Isrc
+flags=(-std=c++17 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Werror -DARCH_LIN -Isrc
 	-I"$R/include" -I"$R/dep/include" -I"$R/dep/nanovg/src" -I"$R/dep/nanosvg/src" -I"$R/dep/oui-blendish"
 	-I"$R/dep/pffft" -I"$R/dep/glfw/include" -I"$R/dep/filesystem/include" -I"$R/dep/fuzzysearchdatabase/src"
 	-I"$R/dep/simde" -I"$STUB")
@@ -62,5 +62,5 @@ for f in src/*.cpp src/*/*.cpp; do
 		printf '%s\n' "$out" | grep -E 'error' | head -10
 	fi
 done
-echo "check-rack: $n files against Rack $RACK_REF headers (C++11), $bad failures"
+echo "check-rack: $n files against Rack $RACK_REF headers (C++17), $bad failures"
 [ "$bad" -eq 0 ]

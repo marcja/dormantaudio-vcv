@@ -17,8 +17,8 @@ The caller gives you a diff range (default: `git diff origin/main...HEAD`). Read
 1. **Undefined behaviour.** Float-to-int casts of values that can be NaN, ±Inf or out of range; signed
    overflow; out-of-bounds indexing; shifts; uninitialised reads. Probe suspicious functions with a small
    program built with `-fsanitize=address,undefined,float-cast-overflow`.
-2. **Language level.** Code in headers the plugin build includes compiles as C++11:
-   `echo '#include "engine.hpp"' | $CXX -std=c++11 -fsyntax-only -Wall -Wextra -Isrc/<Slug> -x c++ -`.
+2. **Language level.** Code in headers the plugin build includes compiles as C++17 (the plugin's mode); flag C++17 library features that need a newer macOS libc++:
+   `echo '#include "engine.hpp"' | $CXX -std=c++17 -fsyntax-only -Wall -Wextra -Isrc/<Slug> -x c++ -`.
 3. **Real-time safety.** No allocation, locking, exceptions or unbounded loops on the audio path.
 4. **Tests.** Each behaviour change has a test that fails without it. Edge cases (L = 1, P = 0, P >= L,
    extreme CV) are covered. `golden.txt` is never edited to make a test pass.

@@ -44,16 +44,16 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLOCK use low t
 ### 4.2 Clock mode (CLOCK patched)
 - Each CLOCK rising edge is a step event. Pulses, Steps, Phase and Stride count clock ticks, including rests.
 - Gates on GATE are routed by the current step. Several gates within one step all go the same way. Quiet gates are still routed correctly, because the clock drives the routing.
-- If a CLOCK edge and a GATE edge arrive within about 2 ms of each other, the CLOCK is processed first.
+- If a CLOCK edge and a GATE edge arrive within the alignment window of each other, the CLOCK is processed first. The hardware window is 2 ms. In VCV it is a context-menu setting, **Clock/gate alignment**: Off, 1 ms (default) or 2 ms (hardware).
 - To get reliable stepping with quiet velocity gates, patch a full-level clock into CLOCK. Output amplitude always comes from GATE.
-- *Implementation note (VCV):* so that a CLOCK edge up to 2 ms after a GATE edge is still processed first, in clock mode only the GATE signal passes through a fixed 2 ms delay before routing, and CLOCK does not. A and B are therefore 2 ms late in clock mode. This is the one exception to "never delays" in §1. Gate mode has no delay. A variable wait was rejected because it would lose triggers shorter than 2 ms.
+- *Implementation note (VCV):* so that a CLOCK edge up to the alignment window after a GATE edge is still processed first, in clock mode only the GATE signal passes through a fixed delay of that length before routing, and CLOCK does not. A and B are therefore that much late in clock mode (1 ms by default). This is the one exception to "never delays" in §1. Gate mode has no delay. A variable wait was rejected because it would lose triggers shorter than the window. 1 ms is the window VCV's voltage standards use between RESET and CLOCK. **Off** gives sample-tight outputs, for patches where CLOCK and GATE come from the same module, and CLOCK is still processed first within a sample. When clock mode starts (a cable is patched), the delayed copy holds the current GATE level for one window, so an edge that was already seen undelayed is not seen twice.
 
 ### 4.3 Step event
 - If a reset is armed: k = 0, clear the arm. Otherwise k = ((k mod S) + 1) mod S. A Steps change wraps k.
 - Knob and CV changes take effect from the next step event. There is no quantizing to the cycle end.
 
 ### 4.4 Clock only (GATE unpatched)
-- With CLOCK patched and GATE unpatched, the CLOCK signal is used as GATE, exactly as if the clock were patched into GATE: gate mode (§4.1) on the clock. Each clock pulse steps the pattern and is routed to A or B like any gate (§5), so Moire becomes a gate generator: pattern steps on A, the rest on B (ROUTE switch and FLIP apply as usual). Pulse width and voltage are the clock's. No 2 ms delay.
+- With CLOCK patched and GATE unpatched, the CLOCK signal is used as GATE, exactly as if the clock were patched into GATE: gate mode (§4.1) on the clock. Each clock pulse steps the pattern and is routed to A or B like any gate (§5), so Moire becomes a gate generator: pattern steps on A, the rest on B (ROUTE switch and FLIP apply as usual). Pulse width and voltage are the clock's. No alignment delay.
 
 ## 5. Routing
 
@@ -76,10 +76,10 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLOCK use low t
 
 ### 6.1 Reset and re-roll
 - RESET rising edge, or a short press of the button: **arm reset**, so the next step event is cycle position 0.
-- **Late reset**: a reset that arrives within 2 ms *after* a step event belongs to that step. That step becomes cycle position 0 at once, and nothing is armed. This covers a reset that reaches Moire a few samples after the clock (in VCV every cable adds one sample). A gate already held keeps its routing (§5.1); the new step applies from its fall.
+- **Late reset**: a reset that arrives within 2 ms *after* a step event belongs to that step. That step becomes cycle position 0 at once, and nothing is armed. This covers a reset that reaches Moire a few samples after the clock (in VCV every cable adds one sample). A gate already held keeps its routing (§5.1); the new step applies from its fall. The window is 2 ms whatever the Clock/gate alignment setting (§4.2).
 - Reset does **not** re-roll the random ranking, so a patch can reset every bar and keep the same RANDOM pattern.
 - **Re-roll** (new random ranking) is separate. In VCV: the context-menu item **Re-roll random pattern**, and **Randomize**. The context-menu option **Reset also re-rolls (Random)**, off by default, restores the old coupling: in Random mode, each reset also re-rolls. Euclid and Burst are not affected by re-roll.
-- Hardware re-roll gesture: open (to be decided with the Shift rework).
+- Hardware re-roll gesture: open.
 
 ### 6.2 Button = Reset / Shift (hardware)
 - Press and release without turning a knob: reset, fired **on release**.
@@ -88,9 +88,15 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLOCK use low t
 - **Catch-up**: after a Shift edit, that knob's physical position no longer matches its stored primary value. The knob does nothing until it passes the stored value (or comes within about 2%), then it controls its primary value again. This applies to both knobs.
 
 ### 6.3 Shift in VCV (a mouse can't hold and turn at once)
-- Holding the button for **2 s** latches Shift, and the button blinks. Pressing it again exits, with no reset.
-- The context-menu item **Shift** turns the latch on and off, with no reset.
-- Holding the keyboard **Shift** key while dragging a knob also acts as Shift.
+VCV uses an on-panel Shift toggle, in the style of Befaco Iroi, instead of hold-and-turn and catch-up:
+- **Short press** (under 2 s): reset, fired on release. This is the same whether Shift is on or off.
+- **Long press** (2 s): toggles Shift, at the 2 s mark while the button is still held. The release does not reset.
+- While Shift is on, the button blinks, and the PULSES and STEPS knobs are replaced by **STRIDE** and **PHASE** knobs in the same places, with amber caps. Each knob is its own parameter and always shows its own value, so nothing needs to catch up. Undo, double-click to default, typed values, presets and MIDI-MAP work as for any knob.
+- STRIDE is a whole number 1–16. PHASE is a fraction of a cycle (§3); its value box shows and takes a step count at the current Steps.
+- The context-menu item **Shift** turns Shift on and off, with no reset.
+- Shift is not saved: a patch always opens with Shift off.
+- There is no keyboard Shift: Rack's own Shift-drag (fine adjustment) works as usual.
+- A hidden knob can't be clicked, so STRIDE and PHASE can only be MIDI-mapped while Shift is on. Mappings keep working while they are hidden.
 
 ## 7. CV
 
@@ -107,14 +113,14 @@ From top to bottom (components between the rails, about y = 11–117 mm):
 4. PULSES · PHASE (CV inputs; row pitch about 11.4 mm)
 5. **4×4 step LEDs**, read left to right, top to bottom, at 3.2 mm pitch. Bright = passes to A, dim = dropped, off = beyond S, blinking = current step (which jumps under Stride). The LED is single-colour, so brightness is the only cue.
 6. PATTERN switch (Burst / Euclid / Random, shown as icons) · ROUTE switch (Accent / Split / Swap, shown as icons)
-7. PULSES knob (about 8.6 mm), Shift function STRIDE in grey under it
-8. STEPS knob (S; about 8.6 mm), Shift function PHASE in grey under it
+7. PULSES knob (about 8.6 mm), Shift function STRIDE in grey under it. In VCV an amber STRIDE knob takes its place while Shift is on (§6.3).
+8. STEPS knob (S; about 8.6 mm), Shift function PHASE in grey under it. In VCV an amber PHASE knob takes its place while Shift is on.
 9. RESET / SHIFT button, with the **cycle LED** inside it (flashes at cycle position 0)
 - Panel text: "MOIRE" at the top, "DORMANT AUDIO" at the bottom.
 
 ## 9. State and persistence
 
-The random ranking, all switch and knob-derived values (S, P, φ, N), and the latched Shift state are saved: with the patch in VCV, and across power cycles in hardware. VCV also saves the two context-menu options (Pulses range, Reset also re-rolls). The random ranking survives unless it is re-rolled.
+The random ranking and all switch and knob-derived values (S, P, φ, N) are saved: with the patch in VCV, and across power cycles in hardware. In VCV, Stride and Phase are ordinary parameters, so Rack saves them with the knobs. VCV also saves the three context-menu options (Pulses range, Reset also re-rolls, Clock/gate alignment) and a data version. Shift is not saved in VCV (§6.3). The random ranking survives unless it is re-rolled.
 
 ## 10. Edge cases
 
@@ -122,6 +128,7 @@ The random ranking, all switch and knob-derived values (S, P, φ, N), and the la
 - S = 1: all A or all B. Phase and Stride have no effect.
 - Power-on: reset armed, so the first step event is cycle position 0.
 - PATTERN change: k is kept, and only the pattern changes.
+- Bypass (VCV): GATE goes straight to A, or CLOCK when GATE is unpatched (the gate generator case); B is silent. Poly cables pass all their channels.
 
 ## 11. Acceptance tests
 

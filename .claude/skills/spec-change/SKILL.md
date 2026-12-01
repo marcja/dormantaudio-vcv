@@ -14,7 +14,7 @@ The spec is the source of truth, so the order matters: spec, then tests, then co
 3. **Spec.** Edit the section. Keep section numbers stable; add subsections instead of renumbering.
 4. **Tests.** Add or change checks in `test/<Slug>/engine_test.cpp` for the new behaviour, including edge
    cases from §10. Run `make test-<Slug>` and see the new checks fail.
-5. **Engine.** Change `src/<Slug>/engine.hpp` (C++11, pure, no allocation). Logic the spec defines belongs
+5. **Engine.** Change `src/<Slug>/engine.hpp` (C++17, pure, no allocation). Logic the spec defines belongs
    here, not in `<Slug>.cpp`, so tests cover it.
 6. **Plumbing.** Change `src/<Slug>/<Slug>.cpp` only to wire the engine to Rack: params, ports, lights,
    tooltips, JSON.

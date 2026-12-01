@@ -12,3 +12,9 @@
   - RESET and FLIP use Rack's standard trigger thresholds (1 V on, 0.1 V off).
   - The Pulses tooltip shows when a Stride value acts like a smaller one at the current length.
   - User manual: docs/Moire/MANUAL.md. Added the "Clock modulator" tag.
+  - Shift works like Befaco Iroi's: hold the button 2 s to turn Shift on or off; a short press always resets. While Shift is on, amber STRIDE and PHASE knobs replace PULSES and STEPS. Stride and Phase are ordinary parameters (undo, typed values, presets and MIDI-MAP work), so there is no catch-up any more. Shift is not saved, and the keyboard Shift key no longer does anything special, so Rack's fine-adjust drag works.
+  - New context-menu setting, Clock/gate alignment: Off, 1 ms (default) or 2 ms. Clock mode used to delay GATE by a fixed 2 ms.
+  - The PATTERN and ROUTE switches list their positions left to right in the right-click menu, as on the panel.
+  - Bypass sends CLOCK to A when GATE is unpatched (gate generator), and GATE to A otherwise.
+  - Lights have names in their tooltips, and the A/B pills glow with a pill-shaped halo.
+  - Plugin is built as C++17. The panel art builds from Rack component art kept in tools/Moire/vendor/, and CI checks that the committed art matches it.
