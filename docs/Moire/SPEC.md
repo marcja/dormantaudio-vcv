@@ -21,7 +21,21 @@ Moire thins an existing note stream in a predictable, repeatable, playable way. 
 | A | out | Gates that pass the mask. |
 | B | out | Gates that are dropped. In ACCENT, B carries every gate (§5.2). |
 
-All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLOCK use low thresholds, 0.4 V on and 0.2 V off, so quiet velocity gates still count. RESET and FLIP use Rack's standard trigger thresholds, 1 V on and 0.1 V off, so slow or noisy CV doesn't fire them.
+The hardware jacks are mono; VCV is polyphonic (§2.1). GATE and CLOCK use low thresholds, 0.4 V on and 0.2 V off, so quiet velocity gates still count. RESET and FLIP use Rack's standard trigger thresholds, 1 V on and 0.1 V off, so slow or noisy CV doesn't fire them.
+
+### 2.1 Polyphony (VCV)
+
+The hardware is mono. In VCV every jack takes a poly cable, and A and B are polyphonic.
+
+- **Channel count** C: the largest channel count of any patched input, at least 1 and at most 16. A and B both carry C channels. A mono GATE with a 4-channel PULSES CV gives four differently thinned copies of the one gate stream.
+- **One engine per channel.** Each channel c has its own cycle position, step, latch, late-reset timer and clock/gate alignment delay, and behaves exactly like a mono Moire fed with channel c of each input. In gate mode channel c steps on its own GATE rises; in clock mode on its own CLOCK rises.
+- **Inputs:** a mono cable applies to every channel; a poly cable applies channel by channel, and its missing channels read 0 V.
+- **Shared by all channels:** the knobs, switches, button, Shift, context-menu options, and the one random ranking. The modes are shared too: clock mode (§4.2) and clock only (§4.4) depend on which jacks are patched, not on channels.
+- **Button:** a short press resets every channel.
+- **Re-roll:** the ranking is re-rolled at most once per sample. With **Reset also re-rolls (Random)** on, any channel's reset re-rolls it for every channel (§6.1), so a poly RESET that resets only channel 3 also changes the Random pattern of the others.
+- **A channel that appears** (C grows) starts from power-on state: reset armed, no gate held, empty alignment delay. A channel that disappears is cleared.
+- **Display:** the step LEDs, the cycle LED and the knob tooltips show channel 1. The tooltips add "(channel 1)" when C > 1. The A and B pills show the highest voltage over all channels.
+- Bypass: see §10.
 
 ## 3. Pattern model
 
@@ -77,6 +91,7 @@ All jacks are mono (in VCV, channel 1 of a poly cable). GATE and CLOCK use low t
 ### 6.1 Reset and re-roll
 - RESET rising edge, or a short press of the button: **arm reset**, so the next step event is cycle position 0.
 - **Late reset**: a reset that arrives within 2 ms *after* a step event belongs to that step. That step becomes cycle position 0 at once, and nothing is armed. This covers a reset that reaches Moire a few samples after the clock (in VCV every cable adds one sample). A gate already held keeps its routing (§5.1); the new step applies from its fall. The window is 2 ms whatever the Clock/gate alignment setting (§4.2).
+- In VCV with poly cables, each channel resets on its own RESET channel (§2.1).
 - Reset does **not** re-roll the random ranking, so a patch can reset every bar and keep the same RANDOM pattern.
 - **Re-roll** (new random ranking) is separate. In VCV: the context-menu item **Re-roll random pattern**, and **Randomize**. The context-menu option **Reset also re-rolls (Random)**, off by default, restores the old coupling: in Random mode, each reset also re-rolls. Euclid and Burst are not affected by re-roll.
 - Hardware re-roll gesture: open.

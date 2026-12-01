@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 
 namespace moire {
 
@@ -125,11 +126,15 @@ inline int visit(int k, int stride, int S) {
 
 enum Route : uint8_t { ROUTE_ACCENT = 0, ROUTE_SPLIT = 1, ROUTE_SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
 
-// Resolved parameters for one moment: knobs + CV already mapped.
+inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }
+
+// Resolved parameters for one moment: knobs + CV already mapped. In VCV each poly channel has its own (PULSES CV,
+// PHASE CV and FLIP may differ), but the random ranking is the same for all channels (§2.1).
 struct Params {
 	Pattern pattern = EUCLID;
 	int S = 16, P = 8, phase = 0, stride = 1;
 	bool swap = false; // pass/drop sense flipped: ROUTE = Swap xor FLIP jack high (§5.2)
+	Rank rank = identityRank(); // the random ranking (§3); the module owns it and copies it in
 };
 
 // FLIP high turns Split into Swap and back; in Accent it flips which subset A gets.
@@ -145,7 +150,6 @@ inline Gates outputs(bool routeA, Route out) {
 constexpr float LATE_RESET = 0.002f; // seconds
 
 struct Engine {
-	Rank rank = []{ Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }();
 	int k = -1;              // cycle position; -1 = no step played yet
 	int step = -1;           // physical step played at k
 	bool resetArmed = true;  // power-on: first step event is cycle position 0 (§10)
@@ -155,7 +159,7 @@ struct Engine {
 
 	// Would a gate on the current step go to A?
 	bool target(const Params& p) const {
-		Steps pat = pattern(p.pattern, p.S, p.P, p.phase, rank);
+		Steps pat = pattern(p.pattern, p.S, p.P, p.phase, p.rank);
 		bool pass = pat[(step < 0 ? 0 : step) % p.S];
 		return pass != p.swap;
 	}
@@ -176,10 +180,6 @@ struct Engine {
 		resetArmed = true;
 		return false;
 	}
-
-	// New random ranking (§6.1). Separate from reset; Moire.cpp decides when.
-	template <class Rng>
-	void reroll(Rng&& rng) { rank = newRank(rng); }
 
 	// A step event: GATE rise in gate mode, CLK rise in clock mode (§4.3).
 	void stepEvent(const Params& p) {
@@ -237,6 +237,35 @@ struct ResetButton {
 
 	// A press that may still become a long press (the cycle LED shows it dimly).
 	bool holding() const { return down && !toggled; }
+};
+
+// ---- polyphony in VCV (§2.1) ----
+constexpr int MAX_CHANNELS = 16;
+
+// Channel count of A and B: the most channels on any input (0 = unpatched), at least 1, at most 16.
+inline int polyChannels(std::initializer_list<int> counts) {
+	int c = 1;
+	for (int n : counts) c = n > c ? n : c;
+	return c < MAX_CHANNELS ? c : MAX_CHANNELS;
+}
+
+// Re-roll is shared: at most once per sample, when any channel reset with the option on in Random (§2.1, §6.1).
+inline bool rerollOnReset(bool anyReset, bool resetRerolls, Pattern p) { return anyReset && resetRerolls && p == RANDOM; }
+
+// One engine per channel. Channels at or past the count are kept at power-on state, so a channel that appears
+// starts with reset armed and no gate held.
+struct Poly {
+	std::array<Engine, MAX_CHANNELS> eng{};
+	int channels = 1;
+	// Set the channel count (clamped to 1..16) and clear the engines that dropped out. Returns the previous count,
+	// so the caller can clear its own per-channel state (triggers, delay lines) for channels [new, previous).
+	int resize(int C) {
+		C = C < 1 ? 1 : C > MAX_CHANNELS ? MAX_CHANNELS : C;
+		int prev = channels;
+		for (int c = C; c < prev; c++) eng[c] = Engine{};
+		channels = C;
+		return prev;
+	}
 };
 
 // ---- clock/gate alignment: GATE delay in clock mode (SPEC §4.2 implementation note) ----

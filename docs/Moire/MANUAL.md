@@ -35,7 +35,7 @@ Use it to thin a busy random rhythm into something sparser, to split a line betw
 
 The outputs have dark centres; the inputs are all silver. The **A** and **B** pills above the outputs light with each gate, brighter for higher voltages.
 
-All jacks are mono. With a poly cable, Moire uses channel 1.
+Moire is polyphonic (up to 16 channels). A and B get as many channels as the input with the most channels. Each channel is masked as if it had its own Moire, all with the same knobs and switches, so a poly MIDI-CV gate gives each voice its own copy of the pattern. A mono cable (for example one RESET or CLOCK) applies to every channel; a poly cable applies channel by channel, so a 4-channel PULSES CV gives four channels four different densities. The step LEDs, the cycle LED and the tooltips show channel 1; the A and B pills light for any channel. A short press of the button resets every channel.
 
 ### Knobs, switches, button
 
@@ -123,6 +123,7 @@ Bypass sends GATE straight to A (or CLOCK, when GATE is unpatched); B is silent.
 3. **Accent lane.** ACCENT mode. B to the main envelope (every note), A to a second envelope that opens a filter or adds a layer, so pattern steps are accented. Euclid with 3 or 5 pulses in 8 works well.
 4. **Locked to the bar.** Sequencer gate into GATE and its clock into CLOCK, RESET from the clock module's reset. Moire now counts rests too, so the pattern stays on the beat whatever the sequencer plays.
 5. **Gate generator.** Clock into CLOCK, GATE unpatched. A and B are two complementary rhythms from one clock. A slow ramp into PHASE makes them rotate.
+6. **One gate, four densities.** A clock into GATE, and four different voltages merged into one poly cable (Fundamental 8VERT into Merge) into PULSES CV. A now has four channels, each a different thinning of the same clock: feed it to four drum voices through a Split.
 
 ## More detail
 

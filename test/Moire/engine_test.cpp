@@ -11,7 +11,6 @@ using namespace moire;
 static int failures = 0, checks = 0;
 #define CHECK(cond) do { checks++; if (!(cond)) { failures++; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
-static Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i; return r; }
 static int count(const Steps& s, int S) { int n = 0; for (int i = 0; i < S; i++) n += s[i]; return n; }
 static const Pattern PATTERNS[] = {BURST, EUCLID, RANDOM};
 
@@ -193,7 +192,8 @@ static void testGolden(const char* path) {
 			int clock, a, inv, pos, stp, armed, held, ra; std::string action; Params p;
 			in >> clock >> action >> a >> p.S >> p.P >> p.phase >> p.stride >> inv >> pos >> stp >> armed >> held >> ra;
 			p.pattern = (Pattern)a; p.swap = inv;
-			if (clock != lastClock) { e = Engine{}; e.rank = {7, 2, 13, 0, 9, 4, 15, 11, 1, 6, 12, 3, 14, 8, 5, 10}; lastClock = clock; }
+			p.rank = {7, 2, 13, 0, 9, 4, 15, 11, 1, 6, 12, 3, 14, 8, 5, 10};
+			if (clock != lastClock) { e = Engine{}; lastClock = clock; }
 			if (action == "gateRise") e.gateRise(p, clock);
 			else if (action == "gateFall") e.gateFall(p);
 			else if (action == "clockRise") e.stepEvent(p);
@@ -240,9 +240,11 @@ static void testStepping() {
 	// Reset never re-rolls; re-roll is separate (§6.1)
 	unsigned seed = 99;
 	auto rng = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.f; };
-	Engine r; Rank before = r.rank;
-	r.reset(P(RANDOM, 16, 4)); CHECK(r.rank == before && r.resetArmed);
-	r.reroll(rng); CHECK(r.rank != before && isRank(r.rank) && r.resetArmed);
+	Engine r; Params pr = P(RANDOM, 16, 4); Rank before = pr.rank;
+	r.reset(pr); CHECK(pr.rank == before && r.resetArmed);
+	CHECK(!rerollOnReset(true, false, RANDOM) && !rerollOnReset(true, true, EUCLID) && !rerollOnReset(false, true, RANDOM));
+	CHECK(rerollOnReset(true, true, RANDOM));
+	Rank fresh = newRank(rng); CHECK(fresh != before && isRank(fresh));
 }
 
 static void testLateReset() {
@@ -328,7 +330,7 @@ static void testOutputs() {
 
 static void testStepLight() {
 	Engine e; Params p = P(BURST, 4, 1); // step 0 passes, steps 1-3 drop
-	Steps pat = pattern(p.pattern, p.S, p.P, p.phase, e.rank);
+	Steps pat = pattern(p.pattern, p.S, p.P, p.phase, p.rank);
 	CHECK(stepLight(0, pat, p, e, true) == 1.f);       // armed: no blink yet
 	CHECK(stepLight(1, pat, p, e, true) == LED_DIM);
 	CHECK(stepLight(4, pat, p, e, true) == 0.f);       // beyond S
@@ -408,6 +410,41 @@ static void testDelayLine() {
 	CHECK(aHigh == 0 && bHigh == 48);
 }
 
+// Polyphony in VCV (SPEC §2.1)
+static void testPoly() {
+	// Channel count: the most channels on any input, at least 1, at most 16
+	CHECK(polyChannels({0, 0, 0}) == 1 && polyChannels({1, 0, 4, 2}) == 4 && polyChannels({16, 1}) == 16);
+	CHECK(polyChannels({}) == 1 && polyChannels({20}) == 16 && polyChannels({-1}) == 1);
+	// The ranking is a shared parameter: Random routing follows Params::rank, not per-engine state
+	{ Params a = P(RANDOM, 4, 1), b = a;
+	  a.rank = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};   // step 0 passes
+	  b.rank = {3, 1, 2, 0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};   // step 3 passes
+	  Engine ea, eb; ea.gateRise(a, false); eb.gateRise(b, false);
+	  CHECK(ea.step == 0 && eb.step == 0 && ea.routeA && !eb.routeA); }
+	// Same gates, different PHASE CV per channel: the channels diverge, each behaves like a mono Moire
+	{ Poly v; v.resize(2);
+	  Params p0 = P(BURST, 4, 1, 0), p1 = P(BURST, 4, 1, 1); // channel 1 rotated one step
+	  bool a0[4], a1[4];
+	  for (int i = 0; i < 4; i++) {
+		v.eng[0].gateRise(p0, false); v.eng[1].gateRise(p1, false);
+		a0[i] = v.eng[0].routeA; a1[i] = v.eng[1].routeA;
+		v.eng[0].gateFall(p0); v.eng[1].gateFall(p1);
+	  }
+	  CHECK(a0[0] && !a0[1] && !a0[2] && !a0[3]);
+	  CHECK(!a1[0] && a1[1] && !a1[2] && !a1[3]);
+	  Engine mono; for (int i = 0; i < 4; i++) { mono.gateRise(p1, false); CHECK(mono.routeA == a1[i]); mono.gateFall(p1); } }
+	// A channel that appears starts from power-on state; one that disappears is cleared
+	{ Poly v; CHECK(v.channels == 1);
+	  Params p = P(BURST, 4, 2);
+	  CHECK(v.resize(3) == 1 && v.channels == 3);
+	  for (int c = 0; c < 3; c++) { v.eng[c].stepEvent(p); v.eng[c].stepEvent(p); v.eng[c].gateRise(p, true); }
+	  CHECK(v.resize(1) == 3);
+	  CHECK(v.eng[0].k == 1 && v.eng[0].gateHigh);                       // channel 1 keeps going
+	  CHECK(v.eng[1].resetArmed && v.eng[1].k == -1 && !v.eng[1].gateHigh && !v.eng[2].gateHigh);
+	  v.resize(2); v.eng[1].stepEvent(p); CHECK(v.eng[1].k == 0);        // back again: starts at position 0
+	  CHECK(v.resize(0) == 2 && v.channels == 1 && v.resize(99) == 1 && v.channels == 16); }
+}
+
 int main(int argc, char** argv) {
 	testMapping();
 	testRank();
@@ -420,6 +457,7 @@ int main(int argc, char** argv) {
 	testStepLight();
 	testResetButton();
 	testDelayLine();
+	testPoly();
 	testGolden(argc > 1 ? argv[1] : "test/Moire/golden.txt");
 	std::printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
