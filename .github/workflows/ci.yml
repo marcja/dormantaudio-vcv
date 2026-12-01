@@ -26,15 +26,7 @@ jobs:
           fetch-depth: 0 # the slug check compares against the last release tag
           fetch-tags: true
       - name: Check plugin.json
-        run: |
-          if grep -qE '^check-manifest:' Makefile; then
-            make check-manifest
-          else
-            # Minimal checks until `make check-manifest` exists.
-            jq -e . plugin.json > /dev/null
-            jq -er '.version | test("^2\\.[0-9]+\\.[0-9]+$")' plugin.json
-            jq -er '[.slug, .modules[].slug] | all(test("^[A-Za-z0-9_-]+$"))' plugin.json
-          fi
+        run: make check-manifest
 
   test:
     name: test (${{ matrix.cxx }})
@@ -47,11 +39,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run engine tests
+          fetch-depth: 0 # make check includes the slug check against the last release tag
+          fetch-tags: true
+      - name: Run make check
         env:
           CXX: ${{ matrix.cxx }}
-        run: |
-          if grep -qE '^check:' Makefile; then make check; else make test; fi
+        run: make check # the same checks agents run locally: tests + manifest
 
   build:
     uses: ./.github/workflows/build.yml
