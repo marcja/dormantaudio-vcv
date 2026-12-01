@@ -33,7 +33,7 @@ Rules for this file:
 
 ## Build, CI and tools
 
-## Process (specs, PRs, working with Marc)
+## Process (specs, PRs, working with the maintainer)
 
 - 2026-11-30. When naming a control, use the panel's word everywhere: tooltip, menu, SPEC, ACCEPTANCE, manual, because the reviews found four different names for the same switch. (Musician review P2-7)
 - 2026-11-30. When a module ships, point its `manualUrl` at a user manual (`docs/<Slug>/README.md`), not at SPEC.md, because SPEC is written for implementers. (VCV review 9, musician review P1-4)

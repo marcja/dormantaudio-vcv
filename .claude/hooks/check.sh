@@ -31,7 +31,7 @@ fi
 n=$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$counter"
 if [ "$n" -gt 3 ]; then
-	echo "make check still fails after 3 attempts; stopping anyway. Report the failure to Marc as unverified." >&2
+	echo "make check still fails after 3 attempts; stopping anyway. Report the failure to the maintainer as unverified." >&2
 	rm -f "$counter"
 	exit 0
 fi
