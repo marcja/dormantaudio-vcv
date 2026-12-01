@@ -39,6 +39,11 @@ static void testMapping() {
 	CHECK(phaseFrom(0.75f, 1.25f, 8) == 0);     // wraps at exactly 1
 	CHECK(phaseFrom(0.999999f, 0.f, 8) == 7);
 	CHECK(phaseFrom(0.5f, 0.f, 1) == 0);
+	// PHASE knob: full CCW is step 0, full CW is the last step (not 0 again); CV on top still wraps
+	for (int S = 1; S <= 16; S++)
+		CHECK(phaseFrom(phaseKnob(0.f), 0.f, S) == 0 && phaseFrom(phaseKnob(1.f), 0.f, S) == S - 1);
+	CHECK(phaseKnob(0.5f) == 0.5f && phaseKnob(-1.f) == 0.f);
+	CHECK(phaseFrom(phaseKnob(1.f), 1.f, 8) == 1); // 0.999999 + 0.2 wraps to 0.2 -> step 1
 	// Phase is a fraction, so changing S rescales it (SPEC §3)
 	CHECK(phaseFrom(0.5f, 0.f, 16) == 8 && phaseFrom(0.5f, 0.f, 6) == 3);
 }

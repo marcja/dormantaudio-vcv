@@ -31,7 +31,7 @@ struct StrideQuantity : CountQuantity { std::string getString() override; };
 struct PhaseQuantity : ParamQuantity {
 	std::string getString() override;
 	float steps();
-	float getDisplayValue() override { return getValue() * steps(); }
+	float getDisplayValue() override { return moire::phaseKnob(getValue()) * steps(); }
 	void setDisplayValue(float v) override;
 	std::string getDisplayValueString() override { return string::f("%d", (int)std::floor(getDisplayValue() + 1e-4f)); }
 };
@@ -166,7 +166,7 @@ struct Moire : Module {
 		p.pattern = patternFrom(params[PATTERN_PARAM].getValue());
 		p.S = moire::stepsFrom(params[STEPS_PARAM].getValue());
 		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getVoltage(), p.S, pulsesRelative);
-		p.phase = moire::phaseFrom(params[PHASE_PARAM].getValue(), inputs[PHASE_INPUT].getVoltage(), p.S);
+		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getVoltage(), p.S);
 		p.stride = moire::strideFrom(params[STRIDE_PARAM].getValue());
 		p.swap = moire::swapFor(out, flipHigh);
 		return p;

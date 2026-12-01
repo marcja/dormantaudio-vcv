@@ -29,6 +29,9 @@ inline int pulsesFrom(float norm, float cv, int S, bool relative = false) {
 }
 // Phase is a fraction of a cycle; φ = ⌊f·S⌋. CV wraps (§3, §7).
 inline int phaseFrom(float frac, float cv, int S) { return (int)std::floor(wrap01(frac + cv / 5.f) * S) % S; }
+// The PHASE knob (VCV) is a fraction 0..1. Full clockwise must be the last step, not wrap to 0 like full
+// counter-clockwise, so the knob's own part stays just below 1. CV added in phaseFrom still wraps.
+inline float phaseKnob(float knob) { return knob < 0.f ? 0.f : knob < 0.999999f ? knob : 0.999999f; }
 
 // Fisher–Yates over steps 0..15. `rng()` returns a float in [0, 1).
 template <class Rng>
