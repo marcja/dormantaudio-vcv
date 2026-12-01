@@ -10,10 +10,9 @@ Panel SVGs in `res/<Slug>/` and `src/<Slug>/layout.hpp` are build outputs. The s
 
 1. Change `tools/<Slug>/panel.py`. Keep positions in mm; `layout.hpp` is generated from the same numbers, so
    the code follows automatically.
-2. Run `make art-<Slug>`. Moire's generator needs `uv` and a VCV Rack install for the component art (it reads
-   `RACK_SYSTEM`, default `/Applications/VCV Rack 2 Free.app/Contents/Resources`).
-   - **In a cloud session** there is no Rack install. Make the generator change, say in the PR that
-     `make art-<Slug>` must be run on the maintainer's machine, and do not commit stale outputs as if they were current.
+2. Run `make art-<Slug>` and commit the outputs. Moire's generator needs `uv`; it reads Rack's component art from
+   `tools/Moire/vendor/` (set `RACK_SYSTEM` to read a Rack install instead). This works in cloud sessions too.
+   CI's `art` job regenerates the art and fails if the committed files differ.
 3. Check the outputs: `git diff --stat res/ src/*/layout.hpp`. Do not read whole SVGs; `grep` for what you
    changed. Rack can't draw SVG `<text>`, so all text must be outlined paths.
 4. If the panel's control names changed, update tooltips, SPEC §8, ACCEPTANCE and the manual to match.
