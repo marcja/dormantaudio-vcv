@@ -4,4 +4,7 @@ plugin.dylib
 plugin.so
 plugin.dll
 .DS_Store
-.claude/
+# Claude Code: share settings, hooks, skills and agents; keep per-user files out
+.claude/settings.local.json
+.claude/*.local.*
+.claude/state/
