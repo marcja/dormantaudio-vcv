@@ -1,12 +1,12 @@
 # Moire acceptance in Rack (SPEC §11)
 
-Patch: `test/Moire/moire-acceptance.vcv` (regenerate with `python3 test/Moire/make_acceptance_patch.py`). It needs VCV Fundamental and Audible Instruments (both free) and Moire installed. Open it with **File → Open**, then pick an output device on the AUDIO module.
+Patch: `test/Moire/moire-acceptance.vcv` (regenerate with `python3 test/Moire/make_acceptance_patch.py`). Apart from Moire it uses only VCV's own free modules: Core and Fundamental. Open it with **File → Open**, then pick an output device on the AUDIO module.
 
 What's in it:
 
 | Row | Chain | Tests |
 |---|---|---|
-| Top | LFO (8 Hz square) → Branches (60% heads) → **Moire 1** GATE. A → envelope → saw voice, B → envelope → square voice a fifth up. Scope 1: A (top), B (bottom). | 1, 2, 5 (gate mode, audible) |
+| Top | LFO (8 Hz square) → random gates on 60% of clocks (Random draws a value on each clock's fall, Compare tests it against 4 V, Logic ANDs that with the clock) → **Moire 1** GATE. A → envelope → saw voice, B → envelope → square voice a fifth up. Scope 1: A (top), B (bottom). | 1, 2, 5 (gate mode, audible) |
 | Bottom | LFO → SEQ3 clock. SEQ3 levels (8, 5, **0.3**, 7, 3, **0.3**, 9, 6 V) × its gates (steps 4 and 7 off) → VCA → **Moire 2** GATE; the same LFO → Moire 2 CLOCK. Scope 2: A and B. Scope 3: incoming gates and A. | 3, 4 (clock mode, velocity, quiet notes) |
 
 Mark each check ✅ or ❌, with a note for anything that fails.
@@ -71,8 +71,8 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 
 | # | Do | Expect | Result |
 |---|---|---|---|
-| 6.1 | Divide the LFO square by 8 with any clock divider, and patch the divider's output through one more module (for example Fundamental 8VERT with row 1 at 1.0) into Moire 2 RESET. Each cable adds one sample, so the reset now arrives a sample or two after the clock it belongs to. | Every 8 clocks the pattern starts again on step 1: the cycle LED flashes on that clock and the first lit LED blinks. Before this fix it restarted one step late. | |
-| 6.2 | Patch RESET from a 0–10 V slow sine instead. | It fires once per cycle on the way up through 1 V, never on small wiggles near 0.4 V. | |
+| 6.1 | Patch SEQ3's **Step 1** output (high while SEQ3 is on step 1, so once every 8 clocks) through a Fundamental 8VERT (row 1 at 1.0) into Moire 2 RESET. Each cable adds one sample, so the reset now arrives a sample or two after the clock it belongs to. | Every 8 clocks the pattern starts again on step 1: the cycle LED flashes on that clock and the first lit LED blinks. Before this fix it restarted one step late. | |
+| 6.2 | Patch RESET from a 0–10 V slow sine instead (a second Fundamental LFO at about 0.5 Hz, Offset unipolar, SIN output). | It fires once per cycle on the way up through 1 V, never on small wiggles near 0.4 V. | |
 
 ## 7. Clock/gate alignment and bypass (Moire 2)
 
