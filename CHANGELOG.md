@@ -4,3 +4,11 @@
 
 - First release of the Dormant Audio plugin.
 - New module: **Moire**, a 4HP gate masker / rhythmic switch.
+  - Reset no longer re-rolls the Random pattern. Re-roll is in the context menu, and Randomize re-rolls too. A menu option, "Reset also re-rolls (Random)", brings the old behaviour back.
+  - A reset that arrives up to 2 ms after a step now counts for that step, so a reset that comes through a longer cable chain than the clock no longer puts the pattern one step out.
+  - Context-menu options: Shift on/off, and Pulses range (0–16 absolute, or 0–Steps relative).
+  - The INVERT jack is now FLIP, and the Route switch's right position is Swap (B/A). The A and B outputs use Rack's dark-centre jack.
+  - One name per control across the panel, tooltips and docs: Steps, Pattern (Burst / Euclid / Random), Route (Accent / Split / Swap), Clock, Reset, Flip, Pulses CV, Phase CV.
+  - RESET and FLIP use Rack's standard trigger thresholds (1 V on, 0.1 V off).
+  - The Pulses tooltip shows when a Stride value acts like a smaller one at the current length.
+  - User manual: docs/Moire/MANUAL.md. Added the "Clock modulator" tag.

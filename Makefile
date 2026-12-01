@@ -21,13 +21,17 @@ check: test check-manifest
 check-manifest:
 	@python3 tools/check_manifest.py
 
+# Plugin sources against Rack 2 headers (C++11), for machines without the SDK. Not part of `check`: needs github.com.
+check-rack:
+	@bash tools/rack_syntax_check.sh
+
 # ---- tests (plain clang++, no Rack): `make test` runs every module's tests ----
 test: test-Moire
 
 # ---- art (regenerates res/<Slug>/*.svg; run through uv): `make art` rebuilds every module's art ----
 art: art-Moire
 
-.PHONY: check check-manifest test art
+.PHONY: check check-manifest check-rack test art
 
 # ---- Moire ----
 test-Moire: build/Moire/engine_test

@@ -4,7 +4,7 @@ Modules for [VCV Rack 2](https://vcvrack.com) by Dormant Audio.
 
 | Module | HP | What it does | Docs |
 |---|---|---|---|
-| **Moire** | 4 | Gate masker / rhythmic switch: splits one gate stream into two complementary streams | [Spec](docs/Moire/SPEC.md) |
+| **Moire** | 4 | Gate masker / rhythmic switch: splits one gate stream into two complementary streams | [Manual](docs/Moire/MANUAL.md) · [Spec](docs/Moire/SPEC.md) |
 
 ## Building
 
