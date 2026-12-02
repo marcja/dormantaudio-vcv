@@ -5,15 +5,25 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <numeric>
+
+// Engine preconditions are checked with assert() in the test build (make test defines ENGINE_ASSERTS) and cost
+// nothing in the plugin, where the mapping functions already guarantee them.
+#ifdef ENGINE_ASSERTS
+#include <cassert>
+#define MOIRE_ASSERT(cond) assert(cond)
+#else
+#define MOIRE_ASSERT(cond) ((void)0)
+#endif
 
 namespace moire {
 
-constexpr int MAX_LEN = 16;
+inline constexpr int MAX_LEN = 16;
 
-enum Pattern : uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 };
+enum class Pattern : std::uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 }; // PATTERN switch value, left to right
 
 using Steps = std::array<bool, MAX_LEN>;   // only [0, S) is meaningful
-using Rank = std::array<uint8_t, MAX_LEN>; // rank[k] = step with priority k (k = 0 passes first)
+using Rank = std::array<std::uint8_t, MAX_LEN>; // rank[k] = step with priority k (k = 0 passes first)
 
 // Total: NaN maps to 0 and ±Inf to an end (clamp01) or to 0 (wrap01), so no non-finite value reaches an int cast.
 inline float clamp01(float x) { return x > 0.f ? (x < 1.f ? x : 1.f) : 0.f; }
@@ -27,41 +37,45 @@ inline float finiteOr0(float v) { return std::isfinite(v) ? v : 0.f; } // Rack d
 // ---- control mapping: knob positions are 0..1, CV in volts (§7) ----
 // CV scale for PULSES CV and PHASE CV (context menu in VCV). Continuous: 10 V = the full range, so a ±5 V LFO around the
 // knob or a 0–10 V source from the knob at 0 covers it once. Stepped: 1 semitone (1/12 V) = one pulse or step.
-enum CvScale : uint8_t { CV_CONTINUOUS = 0, CV_STEPPED = 1 };
-constexpr float CV_FULL = 10.f;
-constexpr float CV_PER_STEP = 1.f / 12.f;
+enum class CvScale : std::uint8_t { CONTINUOUS = 0, STEPPED = 1 }; // saved in patches as 0 / 1
+inline constexpr float CV_FULL = 10.f;
+inline constexpr float CV_PER_STEP = 1.f / 12.f;
 // Whole semitones in `cv`, limited to ±lim so the int cast is always defined.
 inline int semitones(float cv, int lim) {
 	float s = std::round(finiteOr0(cv) / CV_PER_STEP);
-	return (int)(s < -lim ? -lim : s > lim ? lim : s);
+	return static_cast<int>(s < -lim ? -lim : s > lim ? lim : s);
 }
 
-inline int stepsFrom(float norm) { return 1 + (int)std::round(clamp01(norm) * (MAX_LEN - 1)); }
+inline int stepsFrom(float norm) { return 1 + static_cast<int>(std::round(clamp01(norm) * (MAX_LEN - 1))); }
 // Stride is its own knob in VCV, 1..16 (§6.3).
-inline int strideFrom(float count) { int n = (int)std::round(count); return n < 1 ? 1 : n > MAX_LEN ? MAX_LEN : n; }
+// Clamped before the cast, so any float (NaN, ±Inf, huge) is defined.
+inline int strideFrom(float count) {
+	float c = std::round(finiteOr0(count));
+	return c < 1.f ? 1 : c > MAX_LEN ? MAX_LEN : static_cast<int>(c);
+}
 // Absolute count 0..16, clamped to S, in every pattern (§3). With `relative` (context-menu option), the full
 // knob and CV range spans 0..S instead, so there is no dead zone at short lengths.
 // Stepped CV: the knob is rounded on its own, then whole semitones are added, so the CV boundaries don't move
 // with the knob's fine position.
-inline int pulsesFrom(float norm, float cv, int S, bool relative = false, CvScale scale = CV_CONTINUOUS) {
+inline int pulsesFrom(float norm, float cv, int S, bool relative = false, CvScale scale = CvScale::CONTINUOUS) {
 	int range = relative ? S : MAX_LEN, p;
-	if (scale == CV_STEPPED) {
-		p = (int)std::round(clamp01(norm) * range) + semitones(cv, MAX_LEN);
+	if (scale == CvScale::STEPPED) {
+		p = static_cast<int>(std::round(clamp01(norm) * range)) + semitones(cv, MAX_LEN);
 		p = p < 0 ? 0 : p > range ? range : p;
 	} else {
-		p = (int)std::round(clamp01(norm + finiteOr0(cv) / CV_FULL) * range);
+		p = static_cast<int>(std::round(clamp01(norm + finiteOr0(cv) / CV_FULL) * range));
 	}
 	return p < S ? p : S;
 }
 // Phase is a fraction of a cycle; φ = ⌊f·S⌋. CV wraps (§3, §7): continuous 10 V = one rotation, stepped
 // 1 semitone = one step.
-inline int phaseFrom(float frac, float cv, int S, CvScale scale = CV_CONTINUOUS) {
-	if (scale == CV_STEPPED) {
-		int base = (int)std::floor(wrap01(frac) * S) % S;
+inline int phaseFrom(float frac, float cv, int S, CvScale scale = CvScale::CONTINUOUS) {
+	if (scale == CvScale::STEPPED) {
+		int base = static_cast<int>(std::floor(wrap01(frac) * S)) % S;
 		int s = semitones(cv, 1 << 20) % S;
 		return ((base + s) % S + S) % S;
 	}
-	return (int)std::floor(wrap01(frac + finiteOr0(cv) / CV_FULL) * S) % S;
+	return static_cast<int>(std::floor(wrap01(frac + finiteOr0(cv) / CV_FULL) * S)) % S;
 }
 // The PHASE knob (VCV) is a fraction 0..1. Full clockwise must be the last step, not wrap to 0 like full
 // counter-clockwise, so the knob's own part stays just below 1. CV added in phaseFrom still wraps.
@@ -71,11 +85,12 @@ inline float phaseKnob(float knob) { return knob < 0.f ? 0.f : knob < 0.999999f 
 template <class Rng>
 Rank newRank(Rng&& rng) {
 	Rank r;
-	for (int i = 0; i < MAX_LEN; i++) r[i] = (uint8_t)i;
+	for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<std::uint8_t>(i);
 	for (int i = MAX_LEN - 1; i > 0; i--) {
-		int j = (int)(rng() * (i + 1));
+		int j = static_cast<int>(rng() * (i + 1));
 		if (j > i) j = i; // guard against rng() == 1.0
-		uint8_t t = r[i]; r[i] = r[j]; r[j] = t;
+		if (j < 0) j = 0; // and against an rng() below 0
+		std::uint8_t t = r[i]; r[i] = r[j]; r[j] = t;
 	}
 	return r;
 }
@@ -83,7 +98,7 @@ Rank newRank(Rng&& rng) {
 // Is r a permutation of 0..15? Used to check a ranking loaded from a patch file.
 inline bool isRank(const Rank& r) {
 	bool seen[MAX_LEN] = {};
-	for (uint8_t v : r) {
+	for (std::uint8_t v : r) {
 		if (v >= MAX_LEN || seen[v]) return false;
 		seen[v] = true;
 	}
@@ -92,10 +107,11 @@ inline bool isRank(const Rank& r) {
 
 // ---- pattern model (§3) ----
 inline Steps basePattern(Pattern algo, int S, int P, const Rank& rank) {
+	MOIRE_ASSERT(S >= 1 && S <= MAX_LEN && P >= 0);
 	Steps out{};
-	if (algo == BURST) {
+	if (algo == Pattern::BURST) {
 		for (int i = 0; i < P && i < S; i++) out[i] = true;
-	} else if (algo == EUCLID) {
+	} else if (algo == Pattern::EUCLID) {
 		for (int i = 0; i < S; i++) out[i] = P > 0 && (i * P) % S < P;
 	} else { // RANDOM, nested: the first P ranked steps among 0..S-1
 		int n = 0;
@@ -111,43 +127,51 @@ inline Steps pattern(Pattern algo, int S, int P, int phase, const Rank& rank) {
 	return out;
 }
 
-inline int gcd(int a, int b) { return b ? gcd(b, a % b) : a; } // gcd(0, S) = S
-
 // Stride as it acts at length S: n = N mod S, and n = 0 plays the normal order like N = 1 (§3). For the tooltip.
-inline int effectiveStride(int stride, int S) { int n = stride % S; return n == 0 ? 1 : n; }
+inline int effectiveStride(int stride, int S) { MOIRE_ASSERT(S >= 1); int n = stride % S; return n == 0 ? 1 : n; }
 
 // Stride with carry: cycle position k visits step (k·n + ⌊k·g/S⌋) mod S, n = N mod S, g = gcd(n, S).
+// std::gcd(0, S) = S, so n = 0 plays the normal order like N = 1.
 inline int visit(int k, int stride, int S) {
-	int n = stride % S, g = gcd(n, S);
+	MOIRE_ASSERT(S >= 1 && S <= MAX_LEN && stride >= 1 && k >= 0);
+	int n = stride % S, g = std::gcd(n, S);
 	return (k * n + k * g / S) % S;
 }
 
 // ---- stepping and routing (§4–§6) ----
 
-enum Route : uint8_t { ROUTE_ACCENT = 0, ROUTE_SPLIT = 1, ROUTE_SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
+enum class Route : std::uint8_t { ACCENT = 0, SPLIT = 1, SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
 
-inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<uint8_t>(i); return r; }
+inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<std::uint8_t>(i); return r; }
 
 // Resolved parameters for one moment: knobs + CV already mapped. In VCV each poly channel has its own (PULSES CV,
 // PHASE CV and FLIP may differ), but the random ranking is the same for all channels (§2.1).
+// Ranges, which the mapping functions above guarantee and the engine relies on (array bounds, % S):
+// 1 <= S <= MAX_LEN, 0 <= P (P > S acts as S), 0 <= phase < S, 1 <= stride <= MAX_LEN.
 struct Params {
-	Pattern pattern = EUCLID;
+	Pattern pattern = Pattern::EUCLID;
 	int S = 16, P = 8, phase = 0, stride = 1;
 	bool swap = false; // pass/drop sense flipped: ROUTE = Swap xor FLIP jack high (§5.2)
 	Rank rank = identityRank(); // the random ranking (§3); the module owns it and copies it in
+
+	bool valid() const { return S >= 1 && S <= MAX_LEN && P >= 0 && phase >= 0 && phase < S && stride >= 1 && stride <= MAX_LEN; }
+	bool operator==(const Params& o) const {
+		return pattern == o.pattern && S == o.S && P == o.P && phase == o.phase && stride == o.stride && swap == o.swap && rank == o.rank;
+	}
+	bool operator!=(const Params& o) const { return !(*this == o); }
 };
 
 // FLIP high turns Split into Swap and back; in Accent it flips which subset A gets.
-inline bool swapFor(Route out, bool invJackHigh) { return (out == ROUTE_SWAP) != invJackHigh; }
+inline bool swapFor(Route out, bool invJackHigh) { return (out == Route::SWAP) != invJackHigh; }
 
 struct Gates { bool a, b; };
 // Which outputs carry the GATE voltage. routeA = "this gate goes to A" (swap already applied).
 inline Gates outputs(bool routeA, Route out) {
-	return out == ROUTE_ACCENT ? Gates{routeA, true} : Gates{routeA, !routeA};
+	return out == Route::ACCENT ? Gates{routeA, true} : Gates{routeA, !routeA};
 }
 
 // A reset this soon after a step event belongs to that step (late through a cable chain, SPEC §6.1).
-constexpr float LATE_RESET = 0.002f; // seconds
+inline constexpr float LATE_RESET = 0.002f; // seconds
 
 struct Engine {
 	int k = -1;              // cycle position; -1 = no step played yet
@@ -157,8 +181,15 @@ struct Engine {
 	bool routeA = false;     // current routing; starts on B like the prototype
 	float sinceStep = 1e9f;  // seconds since the last step event, for late resets
 
+	// settle() runs every sample on every channel, so it keeps the last target() result and recomputes only when
+	// the parameters or the step change (C++ review L1).
+	Params cacheP;
+	int cacheStep = -2;      // -2: nothing cached
+	bool cacheA = false;
+
 	// Would a gate on the current step go to A?
 	bool target(const Params& p) const {
+		MOIRE_ASSERT(p.valid());
 		// Only the current step is needed: read the base pattern at the rotated index (same as pattern()[step]).
 		Steps base = basePattern(p.pattern, p.S, p.P, p.rank);
 		int i = (step < 0 ? 0 : step) % p.S;
@@ -202,12 +233,16 @@ struct Engine {
 	void gateFall(const Params& p) { gateHigh = false; routeA = target(p); }
 
 	// Parameters may have changed: apply at once unless a gate is held (§5.1). Safe to call every sample.
-	void settle(const Params& p) { if (!gateHigh) routeA = target(p); }
+	void settle(const Params& p) {
+		if (gateHigh) return;
+		if (step != cacheStep || p != cacheP) { cacheA = target(p); cacheStep = step; cacheP = p; }
+		routeA = cacheA;
+	}
 };
 
 // Step LED brightness (§8): off beyond S, bright if the step's gates go to A (FLIP and SWAP included),
 // dim if they go to B. Once a step has played, the current step blinks (blinkOn = phase of the blink).
-static constexpr float LED_DIM = 0.28f;
+inline constexpr float LED_DIM = 0.28f;
 inline float stepLight(int i, const Steps& pat, const Params& p, const Engine& e, bool blinkOn) {
 	if (i >= p.S) return 0.f;
 	if (!e.resetArmed && i == e.step) return blinkOn ? 1.f : 0.05f;
@@ -220,14 +255,14 @@ struct ResetButton {
 
 	bool down = false;    // button state last time
 	bool toggled = false; // this press has already toggled Shift, so its release does not reset
-	float holdTime = 0.f;
+	double holdTime = 0.0; // double: a float sum drifts about 0.6% short at 768 kHz (C++ review L5)
 
 	struct Event { bool reset = false, toggleShift = false; };
 
 	// Call every sample (or block). A press shorter than LONG_PRESS resets on release, whatever the Shift state.
 	Event process(float dt, bool buttonDown) {
 		Event e;
-		if (buttonDown && !down) { holdTime = 0.f; toggled = false; }  // press
+		if (buttonDown && !down) { holdTime = 0.0; toggled = false; }  // press
 		else if (buttonDown) {                                         // still held
 			holdTime += dt;
 			if (!toggled && holdTime >= LONG_PRESS) { toggled = true; e.toggleShift = true; }
@@ -242,7 +277,7 @@ struct ResetButton {
 };
 
 // ---- polyphony in VCV (§2.1) ----
-constexpr int MAX_CHANNELS = 16;
+inline constexpr int MAX_CHANNELS = 16;
 
 // Channel count of A and B: the most channels on any input (0 = unpatched), at least 1, at most 16.
 inline int polyChannels(std::initializer_list<int> counts) {
@@ -252,7 +287,7 @@ inline int polyChannels(std::initializer_list<int> counts) {
 }
 
 // Re-roll is shared: at most once per sample, when any channel reset with the option on in Random (§2.1, §6.1).
-inline bool rerollOnReset(bool anyReset, bool resetRerolls, Pattern p) { return anyReset && resetRerolls && p == RANDOM; }
+inline bool rerollOnReset(bool anyReset, bool resetRerolls, Pattern p) { return anyReset && resetRerolls && p == Pattern::RANDOM; }
 
 // One engine per channel. Channels at or past the count are kept at power-on state, so a channel that appears
 // starts with reset armed and no gate held.
@@ -291,7 +326,7 @@ struct DelayLine {
 	int n = 48, pos = 0;             // n = 0: no delay
 	// Delay in seconds (0 = off, at most 2 ms). Clears the line.
 	void setTime(float seconds, float sr) {
-		int m = seconds > 0.f ? (int)std::round(seconds * sr) : 0;
+		int m = seconds > 0.f ? static_cast<int>(std::round(seconds * sr)) : 0;
 		if (seconds > 0.f && m < 1) m = 1;
 		if (m > MAX) m = MAX;
 		n = m;

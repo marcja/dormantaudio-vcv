@@ -178,12 +178,17 @@ print("wrote", out.relative_to(ROOT))
 
 MAKE = """
 # ---- {slug} ----
-test-{slug}: build/{slug}/engine_test
+test-{slug}: build/{slug}/engine_test build/{slug}/engine_test_release
 	./build/{slug}/engine_test
+	./build/{slug}/engine_test_release
 
 build/{slug}/engine_test: test/{slug}/engine_test.cpp src/{slug}/engine.hpp
 	@mkdir -p $(@D)
-	$(CXX) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc/{slug} $< -o $@
+	$(CXX) $(TEST_FLAGS) -Isrc/{slug} $< -o $@
+
+build/{slug}/engine_test_release: test/{slug}/engine_test.cpp src/{slug}/engine.hpp
+	@mkdir -p $(@D)
+	$(CXX) $(RELEASE_TEST_FLAGS) -Isrc/{slug} $< -o $@
 
 art-{slug}:
 	python3 tools/{slug}/panel.py

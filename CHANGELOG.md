@@ -20,4 +20,5 @@
   - The PATTERN and ROUTE switches list their positions left to right in the right-click menu, as on the panel.
   - Bypass sends CLOCK to A when GATE is unpatched (gate generator), and GATE to A otherwise.
   - Lights have names in their tooltips, and the A/B pills glow with a pill-shaped halo.
+  - Initialize turns the A/B pills and the cycle LED flash off at once instead of letting them fade.
   - Plugin is built as C++17. The panel art builds from Rack component art kept in tools/Moire/vendor/, and CI checks that the committed art matches it.
