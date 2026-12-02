@@ -15,6 +15,7 @@ make RACK_DIR=/path/to/Rack-SDK          # build plugin.dylib / .so / .dll
 make RACK_DIR=/path/to/Rack-SDK install  # copy into Rack's plugins folder
 make RACK_DIR=/path/to/Rack-SDK dist     # build the .vcvplugin package
 make test                                # engine tests for every module (no SDK needed)
+make format                              # apply .clang-format (clang-format 18); make check fails without it
 make art                                 # regenerate panel art (needs uv)
 ```
 

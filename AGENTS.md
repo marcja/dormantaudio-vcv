@@ -14,8 +14,9 @@ full layout and the "Adding a module" steps. Modules today: **Moire** (gate mask
 
 | Command | What it does | Needs |
 |---|---|---|
-| `make check` | **Run before you say you are done.** All module tests plus `check-manifest`. Same command CI runs | clang++ or g++, python3 |
+| `make check` | **Run before you say you are done.** All module tests, `check-manifest` and `check-format`. Same command CI runs | clang++ or g++, python3, clang-format 18 |
 | `make test` / `make test-<Slug>` | Engine tests, twice: under ASan and UBSan with engine asserts, then with Rack's release flags (about 6 s cold) | compiler |
+| `make format` / `make check-format` | Applies `.clang-format` to `src/` and `test/` C++ (not the generated `layout.hpp`) / fails if a file differs. Without clang-format 18 the check is skipped with a warning locally; CI requires it | clang-format 18 |
 | `make check-manifest` | `tools/check_manifest.py`: plugin.json, module registration, Makefile and README wiring | python3 |
 | `make check-rack` | Syntax-checks plugin sources against Rack 2 headers as C++17, the same mode the plugin builds with. Use it when you can't build the plugin. Not a link or run test | github.com access (first run about 20 s, then cached) |
 | `python3 tools/new_module.py <Slug> ...` | Scaffolds a new module and wires it in everywhere (see the `add-module` skill) | python3 |
@@ -71,7 +72,9 @@ If the spec is silent or ambiguous, ask instead of picking. State any assumption
 ## Style
 
 - C++17, tabs, short functions on one line where they fit, comments that say why and cite the spec.
-- Match the surrounding code. There is no `.clang-format` yet; do not run clang-format with defaults.
+- C++ layout is `.clang-format` (clang-format 18): run `make format` before `make check`. Other major versions of
+  clang-format format some code differently, so use 18. Keep a trailing comment short enough to fit on its line, or
+  put it on the line above: clang-format splits a line that runs past 120 columns.
 - Python tools: standard library where possible; otherwise run through `uv run --with <dep>`.
 - Commit messages: imperative subject under 72 characters, body says why.
 

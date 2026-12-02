@@ -90,7 +90,14 @@ TEST = """\
 using namespace {ns};
 
 static int failures = 0, checks = 0;
-#define CHECK(cond) do {{ checks++; if (!(cond)) {{ failures++; std::printf("FAIL %s:%d  %s\\n", __FILE__, __LINE__, #cond); }} }} while (0)
+#define CHECK(cond) \\
+	do {{ \\
+		checks++; \\
+		if (!(cond)) {{ \\
+			failures++; \\
+			std::printf("FAIL %s:%d  %s\\n", __FILE__, __LINE__, #cond); \\
+		}} \\
+	}} while (0)
 
 static void testPassThrough() {{
 	CHECK(process(0.f) == 0.f);
