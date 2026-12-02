@@ -145,6 +145,12 @@ inline int visit(int k, int stride, int S) {
 
 enum class Route : std::uint8_t { ACCENT = 0, SPLIT = 1, SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
 
+// 3-position switches (VCV): value 0 is the lever left, as listed in the right-click menu and on the panel.
+// PATTERN left to right: Burst, Euclid, Random. ROUTE left to right: Accent, Split (centre, default), Swap.
+inline int switchPos(float v) { return v >= 1.5f ? 2 : v >= 0.5f ? 1 : 0; } // rounds like std::round; NaN or below 0 -> 0
+inline Pattern patternFrom(float v) { return static_cast<Pattern>(switchPos(v)); }
+inline Route routeFrom(float v) { return static_cast<Route>(switchPos(v)); }
+
 inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<std::uint8_t>(i); return r; }
 
 // Resolved parameters for one moment: knobs + CV already mapped. In VCV each poly channel has its own (PULSES CV,
@@ -347,6 +353,182 @@ struct DelayLine {
 		buf[pos] = in;
 		pos = (pos + 1) % n;
 		return out;
+	}
+};
+
+// ---- the whole module, one sample at a time (VCV). Moire.cpp only copies voltages in and out, so make test
+// covers mode detection, event order, alignment and poly channel handling too (C++ review M4). ----
+
+// Rack 2's dsp::SchmittTrigger (float), rebuilt here so the engine stays Rack-free. It starts UNSET: the first
+// sample sets the level without an event, so a gate already high when a patch loads is not a rise.
+struct Trigger {
+	enum State : std::uint8_t { LOW, HIGH, UNSET };
+	enum Event { NONE = 0, RISE = 1, FALL = -1 };
+	State s = UNSET;
+	void reset() { s = UNSET; }
+	Event process(float in, float off, float on) {
+		if (s == LOW && in >= on) { s = HIGH; return RISE; }
+		if (s == HIGH && in <= off) { s = LOW; return FALL; }
+		if (s == UNSET) { if (in >= on) s = HIGH; else if (in <= off) s = LOW; }
+		return NONE;
+	}
+	bool isHigh() const { return s == HIGH; }
+};
+
+inline constexpr float GATE_ON = 0.4f, GATE_OFF = 0.2f; // GATE and CLOCK: low, so quiet velocity gates count (§2)
+inline constexpr float CTL_ON = 1.f, CTL_OFF = 0.1f;    // RESET and FLIP: Rack's standard trigger thresholds (§2)
+
+// One input as Rack's Port holds it. 0 channels = unpatched. A mono cable applies to every channel (§2.1).
+struct PolyIn {
+	int channels = 0;
+	std::array<float, MAX_CHANNELS> v{};
+	bool connected() const { return channels > 0; }
+	float at(int c) const { return channels == 1 ? v[0] : v[c]; } // = Rack's Port::getPolyVoltage
+};
+
+// One sample of everything the module reads: jacks, knobs and switches as Rack stores them, and UI requests.
+struct Frame {
+	PolyIn gate, clock, reset, flip, pulsesCv, phaseCv;
+	float pulses = 0.5f, steps = 1.f, stride = 1.f, phase = 0.f; // knob values (Moire.cpp configParam ranges)
+	Pattern pattern = Pattern::EUCLID;
+	Route route = Route::SPLIT;
+	bool button = false; // RESET button held
+	bool reroll = false; // re-roll requested (menu, Randomize)
+	float dt = 1.f / 48000.f, sampleRate = 48000.f;
+};
+
+// Context-menu options, read once per sample so every channel sees the same values.
+struct Options {
+	bool pulsesRelative = false; // PULSES spans 0..Steps instead of 0..16 (§3)
+	bool resetRerolls = false;   // in RANDOM, a reset also re-rolls the ranking (§6.1)
+	int align = 1;               // clock/gate alignment: 0 off, 1 = 1 ms, 2 = 2 ms (§4.2)
+	CvScale pls = CvScale::CONTINUOUS, phs = CvScale::CONTINUOUS; // §7
+};
+
+struct Output {
+	int channels = 1;
+	std::array<float, MAX_CHANNELS> a{}, b{}; // [0, channels) are meaningful
+	bool cycleStart = false;  // channel 1 reached cycle position 0 (step event or late reset): flash the cycle LED
+	bool toggleShift = false; // the button was held 2 s (§6.3)
+	Params p0;                // channel 1's parameters, for the LEDs and tooltips
+};
+
+struct Core {
+	Poly poly;
+	Rank rank = identityRank(); // the shared random ranking (§2.1); the module seeds and saves it
+	ResetButton button;
+	std::array<DelayLine, MAX_CHANNELS> delay{};
+	std::array<Trigger, MAX_CHANNELS> gateT{}, clkT{}, rstT{}, flipT{};
+	bool wasClockMode = false;
+	bool started = false;   // false until the first sample after construction or reset()
+	int alignApplied = -1;  // the setting and rate the delay lines were last set for
+	float alignRate = 0.f;
+
+	// Power-on state (Initialize), in place: Core is too big to build a temporary of. Keeps the ranking.
+	void reset() {
+		poly = Poly{};
+		button = ResetButton{};
+		for (int c = 0; c < MAX_CHANNELS; c++) clearChannel(c);
+		started = false;
+		wasClockMode = false;
+	}
+
+	// A channel that drops out is cleared, so it comes back from power-on state (§2.1). Poly::resize clears its engine.
+	void clearChannel(int c) {
+		gateT[c].reset(); clkT[c].reset(); rstT[c].reset(); flipT[c].reset();
+		delay[c].clear();
+	}
+
+	// A channel that appears after the first sample may bring a gate that is already high: that counts as a rise
+	// (§2.1). An UNSET trigger would take it as the level at load and miss it, so start the new triggers low.
+	void triggersLow(int c) {
+		gateT[c].process(0.f, GATE_OFF, GATE_ON); clkT[c].process(0.f, GATE_OFF, GATE_ON);
+		rstT[c].process(0.f, CTL_OFF, CTL_ON); flipT[c].process(0.f, CTL_OFF, CTL_ON);
+	}
+
+	void applyAlign(int mode, float sampleRate) {
+		static constexpr float seconds[3] = {0.f, 0.001f, 0.002f};
+		int m = mode < 0 ? 0 : mode > 2 ? 2 : mode;
+		for (DelayLine& d : delay) d.setTime(seconds[m], sampleRate);
+		alignApplied = mode;
+		alignRate = sampleRate;
+	}
+
+	// Parameters for channel c: knobs and switches are shared; PULSES CV, PHASE CV and FLIP are per channel (§2.1).
+	Params resolve(int c, const Frame& f, const Options& o, bool flipHigh) const {
+		Params p;
+		p.pattern = f.pattern;
+		p.S = stepsFrom(f.steps);
+		p.P = pulsesFrom(f.pulses, f.pulsesCv.at(c), p.S, o.pulsesRelative, o.pls);
+		p.phase = phaseFrom(phaseKnob(f.phase), f.phaseCv.at(c), p.S, o.phs);
+		p.stride = strideFrom(f.stride);
+		p.swap = swapFor(f.route, flipHigh);
+		p.rank = rank;
+		return p;
+	}
+
+	// One sample. `rng()` returns a float in [0, 1) and is called only to re-roll.
+	template <class Rng>
+	void process(const Frame& f, const Options& o, Rng&& rng, Output& out) {
+		if (o.align != alignApplied || f.sampleRate != alignRate) applyAlign(o.align, f.sampleRate);
+
+		// Channel count: the widest input (§2.1). Channels that dropped out are cleared.
+		int C = polyChannels({f.gate.channels, f.clock.channels, f.reset.channels, f.flip.channels,
+		                      f.pulsesCv.channels, f.phaseCv.channels});
+		int prevC = poly.resize(C);
+		for (int c = C; c < prevC; c++) clearChannel(c);
+		if (started) for (int c = prevC; c < C; c++) triggersLow(c);
+		started = true;
+
+		// CLOCK alone is the gate stream (gate generator, §4.4): plain gate mode on the clock. Modes are shared.
+		bool gatePatched = f.gate.connected();
+		bool clockMode = gatePatched && f.clock.connected();
+		bool enteringClockMode = clockMode && !wasClockMode;
+		wasClockMode = clockMode;
+		const PolyIn& gateSrc = gatePatched ? f.gate : f.clock;
+
+		ResetButton::Event be = button.process(f.dt, f.button);
+		out.toggleShift = be.toggleShift;
+
+		// Resets first, for every channel, so a shared re-roll happens once and before any channel steps (§2.1, §6.1).
+		bool edge[MAX_CHANNELS], reset[MAX_CHANNELS];
+		for (int c = 0; c < C; c++) edge[c] = rstT[c].process(f.reset.at(c), CTL_OFF, CTL_ON) == Trigger::RISE;
+		poly.resets(reset, edge, be.reset, f.reroll, o.resetRerolls, f.pattern, rank, rng);
+
+		out.channels = C;
+		out.cycleStart = false;
+		for (int c = 0; c < C; c++) {
+			Engine& eng = poly.eng[c];
+			eng.elapse(f.dt);
+			float gateIn = gateSrc.at(c);
+			// Entering clock mode: the delayed copy would replay edges already seen undelayed, so hold the current level.
+			if (enteringClockMode) delay[c].fill(gateIn);
+			float delayed = delay[c].process(gateIn); // always fed, so it is never stale
+			float gate = clockMode ? delayed : gateIn;
+
+			flipT[c].process(f.flip.at(c), CTL_OFF, CTL_ON);
+			Params p = resolve(c, f, o, flipT[c].isHigh());
+
+			// Order within a sample: reset, then CLOCK, then GATE (§4.2). CLOCK's trigger runs in every mode, so it
+			// already knows the level when clock mode starts.
+			bool stepped = false, lateReset = false;
+			if (reset[c]) lateReset = eng.reset(p);
+			bool clockRise = clkT[c].process(f.clock.at(c), GATE_OFF, GATE_ON) == Trigger::RISE;
+			if (clockRise && clockMode) { eng.stepEvent(p); stepped = true; }
+			Trigger::Event ev = gateT[c].process(gate, GATE_OFF, GATE_ON);
+			if (ev == Trigger::RISE) { eng.gateRise(p, clockMode); stepped |= !clockMode; }
+			else if (ev == Trigger::FALL) eng.gateFall(p);
+			eng.settle(p);
+
+			// Outputs copy the gate voltage exactly (§5): no clipping or rescaling.
+			Gates g = outputs(eng.routeA, f.route);
+			out.a[c] = g.a ? gate : 0.f;
+			out.b[c] = g.b ? gate : 0.f;
+			if (c == 0) { // the panel shows channel 1
+				if ((stepped || lateReset) && eng.k == 0) out.cycleStart = true;
+				out.p0 = p;
+			}
+		}
 	}
 };
 
