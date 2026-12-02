@@ -45,11 +45,15 @@ struct Moire : Module {
 
 	static constexpr int DATA_VERSION = 1;
 
-	moire::Engine eng;
+	// One engine, alignment delay and set of triggers per poly channel (SPEC §2.1); one shared random ranking.
+	static constexpr int NCH = moire::MAX_CHANNELS;
+	moire::Poly poly;
+	moire::Rank rank = moire::identityRank();
 	moire::ResetButton button;
-	moire::DelayLine delay;
-	dsp::SchmittTrigger gateT, clkT, rstT, flipT;
+	moire::DelayLine delay[NCH];
+	dsp::SchmittTrigger gateT[NCH], clkT[NCH], rstT[NCH], flipT[NCH];
 	bool wasClockMode = false;
+	bool started = false; // false until the first process() after construction or Initialize
 
 	// Shift: PULSES and STEPS are swapped for the STRIDE and PHASE knobs (§6.3). Not saved: a patch always opens
 	// with Shift off. Written on the audio thread, read by the widget.
@@ -68,7 +72,8 @@ struct Moire : Module {
 	std::atomic<int> shiftRequest{-1}; // -1 none, 0 off, 1 on
 
 	// Effective values for the tooltips, published from the audio thread every light update.
-	std::atomic<int> uiP{8}, uiS{16}, uiStride{1}, uiPhase{0};
+	std::atomic<int> uiP{8}, uiS{16}, uiStride{1}, uiPhase{0}; // channel 1
+	std::atomic<int> uiChannels{1};
 
 	// lights
 	dsp::ClockDivider lightDiv;
@@ -88,32 +93,33 @@ struct Moire : Module {
 		configSwitch(PATTERN_PARAM, 0.f, 2.f, 1.f, "Pattern", {"Burst", "Euclid", "Random"});
 		configSwitch(ROUTE_PARAM, 0.f, 2.f, 1.f, "Route", {"Accent (B gets every gate)", "Split (A/B)", "Swap (B/A)"});
 		configButton(RESET_PARAM, "Reset (hold 2 s: Shift on/off)");
-		configInput(GATE_INPUT, "Gate");
-		configInput(CLOCK_INPUT, "Clock (normalled to Gate; patched alone, its pulses are routed to A/B)");
-		configInput(RESET_INPUT, "Reset");
-		configInput(FLIP_INPUT, "Flip (while high, A and B trade places)");
-		configInput(PULSES_INPUT, "Pulses CV");
-		configInput(PHASE_INPUT, "Phase CV");
-		configOutput(A_OUTPUT, "A (pattern steps)");
-		configOutput(B_OUTPUT, "B (the other steps; every gate in Accent)");
+		// Polyphonic (SPEC §2.1): a mono cable applies to every channel, a poly cable channel by channel.
+		configInput(GATE_INPUT, "Gate (polyphonic)");
+		configInput(CLOCK_INPUT, "Clock (normalled to Gate; patched alone, its pulses are routed to A/B; mono: all channels, poly: per channel)");
+		configInput(RESET_INPUT, "Reset (mono: all channels, poly: per channel)");
+		configInput(FLIP_INPUT, "Flip (while high, A and B trade places; mono: all channels, poly: per channel)");
+		configInput(PULSES_INPUT, "Pulses CV (mono: all channels, poly: per channel)");
+		configInput(PHASE_INPUT, "Phase CV (mono: all channels, poly: per channel)");
+		configOutput(A_OUTPUT, "A (pattern steps; polyphonic, as many channels as the widest input)");
+		configOutput(B_OUTPUT, "B (the other steps; every gate in Accent; polyphonic)");
 		configBypass(GATE_INPUT, A_OUTPUT); // documentation only: processBypass() below does the routing
 		for (int i = 0; i < 16; i++) configLight(STEP_LIGHT + i, string::f("Step %d", i + 1));
 		configLight(A_LIGHT, "A output");
 		configLight(B_LIGHT, "B output");
 		configLight(CYCLE_LIGHT, "Cycle start / Shift");
 
-		eng.rank = moire::newRank([] { return random::uniform(); });
+		rank = moire::newRank([] { return random::uniform(); });
 		lightDiv.setDivision(64);
 	}
 
 	// Initialize: knobs and switches back to default (Rack), power-on state, fresh ranking, menu options to default.
 	void onReset(const ResetEvent& e) override {
 		Module::onReset(e);
-		eng = moire::Engine{};
-		eng.rank = moire::newRank([] { return random::uniform(); });
+		poly = moire::Poly{};
+		rank = moire::newRank([] { return random::uniform(); });
 		button = moire::ResetButton{};
-		gateT.reset(); clkT.reset(); rstT.reset(); flipT.reset();
-		delay.clear();
+		for (int c = 0; c < NCH; c++) clearChannel(c);
+		started = false;
 		wasClockMode = false;
 		shiftOn = false;
 		pulsesRelative = resetRerolls = false;
@@ -132,9 +138,9 @@ struct Moire : Module {
 	json_t* dataToJson() override {
 		json_t* root = json_object();
 		json_object_set_new(root, "dataVersion", json_integer(DATA_VERSION));
-		json_t* rank = json_array();
-		for (uint8_t v : eng.rank) json_array_append_new(rank, json_integer(v));
-		json_object_set_new(root, "rank", rank);
+		json_t* jrank = json_array();
+		for (uint8_t v : rank) json_array_append_new(jrank, json_integer(v));
+		json_object_set_new(root, "rank", jrank);
 		json_object_set_new(root, "pulsesRelative", json_boolean(pulsesRelative));
 		json_object_set_new(root, "resetRerolls", json_boolean(resetRerolls));
 		json_object_set_new(root, "align", json_integer(alignMode));
@@ -147,16 +153,16 @@ struct Moire : Module {
 	void dataFromJson(json_t* root) override {
 		int version = (int)json_integer_value(json_object_get(root, "dataVersion")); // 0 if missing
 		(void)version;
-		json_t* rank = json_object_get(root, "rank");
-		if (json_array_size(rank) == moire::MAX_LEN) {
+		json_t* jrank = json_object_get(root, "rank");
+		if (json_array_size(jrank) == moire::MAX_LEN) {
 			moire::Rank r;
 			bool ok = true;
 			for (int i = 0; i < moire::MAX_LEN; i++) {
-				json_int_t v = json_integer_value(json_array_get(rank, i));
+				json_int_t v = json_integer_value(json_array_get(jrank, i));
 				ok &= v >= 0 && v < moire::MAX_LEN;
 				r[i] = (uint8_t)(ok ? v : 0);
 			}
-			if (ok && moire::isRank(r)) eng.rank = r; // otherwise keep the fresh random ranking
+			if (ok && moire::isRank(r)) rank = r; // otherwise keep the fresh random ranking
 		}
 		auto flag = [&](const char* key, bool& out) {
 			if (json_t* j = json_object_get(root, key)) out = json_is_true(j);
@@ -171,76 +177,116 @@ struct Moire : Module {
 		scale("phaseCv", phsScale);
 	}
 
-	moire::Params resolve(moire::Route out, bool flipHigh) {
+	// Parameters for channel c: knobs and switches are shared, PULSES CV, PHASE CV and FLIP are per channel (§2.1).
+	moire::Params resolve(int c, moire::Pattern pattern, moire::Route out, bool flipHigh) {
 		moire::Params p;
-		p.pattern = patternFrom(params[PATTERN_PARAM].getValue());
+		p.pattern = pattern;
 		p.S = moire::stepsFrom(params[STEPS_PARAM].getValue());
-		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getVoltage(), p.S, pulsesRelative, plsScale);
-		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getVoltage(), p.S, phsScale);
+		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getPolyVoltage(c), p.S, pulsesRelative, plsScale);
+		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getPolyVoltage(c), p.S, phsScale);
 		p.stride = moire::strideFrom(params[STRIDE_PARAM].getValue());
 		p.swap = moire::swapFor(out, flipHigh);
+		p.rank = rank;
 		return p;
+	}
+
+	// A channel that drops out is cleared, so it comes back from power-on state (§2.1). Poly::resize clears its engine.
+	void clearChannel(int c) {
+		gateT[c].reset(); clkT[c].reset(); rstT[c].reset(); flipT[c].reset();
+		delay[c].clear();
+	}
+
+	void triggersLow(int c) {
+		gateT[c].process(0.f, TH_OFF, TH_ON); clkT[c].process(0.f, TH_OFF, TH_ON);
+		rstT[c].process(0.f, CTL_OFF, CTL_ON); flipT[c].process(0.f, CTL_OFF, CTL_ON);
 	}
 
 	void applyAlign(int mode, float sampleRate) {
 		static const float seconds[3] = {0.f, 0.001f, 0.002f};
-		delay.setTime(seconds[clamp(mode, 0, 2)], sampleRate);
+		for (int c = 0; c < NCH; c++) delay[c].setTime(seconds[clamp(mode, 0, 2)], sampleRate);
 		alignApplied = mode;
 		alignRate = sampleRate;
 	}
 
 	void process(const ProcessArgs& args) override {
 		auto rng = [] { return random::uniform(); };
-		if (rerollRequest.exchange(false)) eng.reroll(rng);
 		int sr = shiftRequest.exchange(-1);
 		if (sr >= 0) shiftOn = sr == 1;
 		int am = alignMode.load();
 		if (am != alignApplied || args.sampleRate != alignRate) applyAlign(am, args.sampleRate);
-		eng.elapse(args.sampleTime);
 
-		// CLK alone is the gate stream (gate generator, SPEC §4.4): plain gate mode on the clock.
+		// Channel count: the widest input (§2.1). Channels that dropped out are cleared.
+		int C = moire::polyChannels({inputs[GATE_INPUT].getChannels(), inputs[CLOCK_INPUT].getChannels(),
+			inputs[RESET_INPUT].getChannels(), inputs[FLIP_INPUT].getChannels(),
+			inputs[PULSES_INPUT].getChannels(), inputs[PHASE_INPUT].getChannels()});
+		int prevC = poly.resize(C);
+		for (int c = C; c < prevC; c++) clearChannel(c);
+		// A channel that appears after the first sample may bring a gate that is already high: that counts as a rise
+		// (§2.1). A cleared trigger would take it as the level at load and miss it, so start the new triggers low.
+		if (started) for (int c = prevC; c < C; c++) triggersLow(c);
+		started = true;
+
+		// CLK alone is the gate stream (gate generator, SPEC §4.4): plain gate mode on the clock. Modes are shared.
 		bool gatePatched = inputs[GATE_INPUT].isConnected();
 		bool clockMode = gatePatched && inputs[CLOCK_INPUT].isConnected();
-		float gateIn = inputs[gatePatched ? GATE_INPUT : CLOCK_INPUT].getVoltage();
-		// Entering clock mode: the delayed copy would replay edges already seen undelayed, so hold the current level.
-		if (clockMode && !wasClockMode) delay.fill(gateIn);
+		bool enteringClockMode = clockMode && !wasClockMode;
 		wasClockMode = clockMode;
-		float delayed = delay.process(gateIn); // always fed, so it is never stale
-		float gate = clockMode ? delayed : gateIn;
+		Input& gateSrc = inputs[gatePatched ? GATE_INPUT : CLOCK_INPUT];
 
 		moire::ResetButton::Event be = button.process(args.sampleTime, params[RESET_PARAM].getValue() > 0.5f);
 		if (be.toggleShift) shiftOn = !shiftOn;
+		moire::Pattern pattern = patternFrom(params[PATTERN_PARAM].getValue());
 		moire::Route out = routeFrom(params[ROUTE_PARAM].getValue());
-		flipT.process(inputs[FLIP_INPUT].getVoltage(), CTL_OFF, CTL_ON);
-		moire::Params p = resolve(out, flipT.isHigh());
 
-		// Order within a sample: reset, then CLK, then GATE (SPEC §4.2).
-		bool stepped = false, lateReset = false;
-		if (rstT.processEvent(inputs[RESET_INPUT].getVoltage(), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED || be.reset) {
-			if (resetRerolls && p.pattern == moire::RANDOM) eng.reroll(rng);
-			lateReset = eng.reset(p);
-		}
-		if (clkT.processEvent(inputs[CLOCK_INPUT].getVoltage(), TH_OFF, TH_ON) == dsp::SchmittTrigger::TRIGGERED && clockMode) {
-			eng.stepEvent(p);
-			stepped = true;
-		}
-		auto ev = gateT.processEvent(gate, TH_OFF, TH_ON);
-		if (ev == dsp::SchmittTrigger::TRIGGERED) {
-			eng.gateRise(p, clockMode);
-			stepped |= !clockMode;
-		}
-		else if (ev == dsp::SchmittTrigger::UNTRIGGERED) eng.gateFall(p);
-		eng.settle(p);
+		// Resets first, for every channel, so a shared re-roll happens once and before any channel steps (§2.1, §6.1).
+		bool edge[NCH], reset[NCH];
+		for (int c = 0; c < C; c++)
+			edge[c] = rstT[c].processEvent(inputs[RESET_INPUT].getPolyVoltage(c), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED;
+		poly.resets(reset, edge, be.reset, rerollRequest.exchange(false), resetRerolls, pattern, rank, rng);
 
-		moire::Gates g = moire::outputs(eng.routeA, out);
-		float a = g.a ? gate : 0.f, b = g.b ? gate : 0.f;
-		outputs[A_OUTPUT].setVoltage(a);
-		outputs[B_OUTPUT].setVoltage(b);
+		moire::Params p0;
+		for (int c = 0; c < C; c++) {
+			moire::Engine& eng = poly.eng[c];
+			eng.elapse(args.sampleTime);
+			float gateIn = gateSrc.getPolyVoltage(c);
+			// Entering clock mode: the delayed copy would replay edges already seen undelayed, so hold the current level.
+			if (enteringClockMode) delay[c].fill(gateIn);
+			float delayed = delay[c].process(gateIn); // always fed, so it is never stale
+			float gate = clockMode ? delayed : gateIn;
 
-		if ((stepped || lateReset) && eng.k == 0) flashLeft = 0.09f; // cycle position 0
-		peakA = std::max(peakA, std::fabs(a));
-		peakB = std::max(peakB, std::fabs(b));
-		if (lightDiv.process()) updateLights(p, args.sampleTime * lightDiv.getDivision());
+			flipT[c].process(inputs[FLIP_INPUT].getPolyVoltage(c), CTL_OFF, CTL_ON);
+			moire::Params p = resolve(c, pattern, out, flipT[c].isHigh());
+
+			// Order within a sample: reset, then CLK, then GATE (SPEC §4.2).
+			bool stepped = false, lateReset = false;
+			if (reset[c]) lateReset = eng.reset(p);
+			if (clkT[c].processEvent(inputs[CLOCK_INPUT].getPolyVoltage(c), TH_OFF, TH_ON) == dsp::SchmittTrigger::TRIGGERED && clockMode) {
+				eng.stepEvent(p);
+				stepped = true;
+			}
+			auto ev = gateT[c].processEvent(gate, TH_OFF, TH_ON);
+			if (ev == dsp::SchmittTrigger::TRIGGERED) {
+				eng.gateRise(p, clockMode);
+				stepped |= !clockMode;
+			}
+			else if (ev == dsp::SchmittTrigger::UNTRIGGERED) eng.gateFall(p);
+			eng.settle(p);
+
+			moire::Gates g = moire::outputs(eng.routeA, out);
+			float a = g.a ? gate : 0.f, b = g.b ? gate : 0.f;
+			outputs[A_OUTPUT].setVoltage(a, c);
+			outputs[B_OUTPUT].setVoltage(b, c);
+			peakA = std::max(peakA, std::fabs(a));
+			peakB = std::max(peakB, std::fabs(b));
+			if (c == 0) { // the panel shows channel 1
+				if ((stepped || lateReset) && eng.k == 0) flashLeft = 0.09f; // cycle position 0
+				p0 = p;
+			}
+		}
+		outputs[A_OUTPUT].setChannels(C);
+		outputs[B_OUTPUT].setChannels(C);
+
+		if (lightDiv.process()) updateLights(p0, C, args.sampleTime * lightDiv.getDivision());
 	}
 
 	// Bypassed: every gate passes on A; B is silent (SPEC §10). GATE, or CLK when GATE is unpatched (gate generator).
@@ -252,7 +298,8 @@ struct Moire : Module {
 		outputs[A_OUTPUT].setChannels(ch); // B stays as Rack left it on bypass: silent
 	}
 
-	void updateLights(const moire::Params& p, float dt) {
+	// p: channel 1's parameters. Step and cycle LEDs show channel 1; the pills show the peak over all channels.
+	void updateLights(const moire::Params& p, int channels, float dt) {
 		time += dt;
 		bool blink160 = std::fmod(time, 0.32) < 0.16, blink220 = std::fmod(time, 0.44) < 0.22;
 
@@ -260,10 +307,11 @@ struct Moire : Module {
 		uiS.store(p.S, std::memory_order_relaxed);
 		uiStride.store(p.stride, std::memory_order_relaxed);
 		uiPhase.store(p.phase, std::memory_order_relaxed);
+		uiChannels.store(channels, std::memory_order_relaxed);
 
-		moire::Steps pat = moire::pattern(p.pattern, p.S, p.P, p.phase, eng.rank);
+		moire::Steps pat = moire::pattern(p.pattern, p.S, p.P, p.phase, p.rank);
 		for (int i = 0; i < 16; i++)
-			lights[STEP_LIGHT + i].setBrightness(moire::stepLight(i, pat, p, eng, blink160));
+			lights[STEP_LIGHT + i].setBrightness(moire::stepLight(i, pat, p, poly.eng[0], blink160));
 
 		// Pills: brightness follows the output voltage, held with a short fade so 1 ms triggers show.
 		float fade = std::exp(-dt / 0.06f);
@@ -285,10 +333,13 @@ struct Moire : Module {
 	}
 };
 
+// With a poly cable the tooltips show channel 1, like the LEDs (SPEC §2.1).
+static const char* ch1Note(Moire* m) { return m->uiChannels.load(std::memory_order_relaxed) > 1 ? " (channel 1)" : ""; }
+
 std::string PulsesQuantity::getString() {
 	Moire* m = dynamic_cast<Moire*>(module);
 	if (!m) return ParamQuantity::getString();
-	return string::f("Pulses: %d of %d", m->uiP.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed));
+	return string::f("Pulses: %d of %d%s", m->uiP.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed), ch1Note(m));
 }
 
 // In relative mode the knob's count runs 0..Steps, so the value box shows and takes that count.
@@ -326,7 +377,7 @@ void PhaseQuantity::setDisplayValue(float v) {
 std::string PhaseQuantity::getString() {
 	Moire* m = dynamic_cast<Moire*>(module);
 	if (!m) return ParamQuantity::getString();
-	return string::f("Phase: %d of %d steps", m->uiPhase.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed));
+	return string::f("Phase: %d of %d steps%s", m->uiPhase.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed), ch1Note(m));
 }
 
 static std::shared_ptr<window::Svg> art(const char* name) {

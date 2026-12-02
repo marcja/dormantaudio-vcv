@@ -313,6 +313,79 @@
     48,
     1
    ]
+  },
+  {
+   "id": 19,
+   "plugin": "Fundamental",
+   "model": "8vert",
+   "version": "2.6.4",
+   "params": [
+    {
+     "id": 0,
+     "value": 0.0
+    },
+    {
+     "id": 1,
+     "value": 0.25
+    },
+    {
+     "id": 2,
+     "value": 0.5
+    },
+    {
+     "id": 3,
+     "value": 0.75
+    }
+   ],
+   "pos": [
+    0,
+    2
+   ]
+  },
+  {
+   "id": 20,
+   "plugin": "Fundamental",
+   "model": "Merge",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    8,
+    2
+   ],
+   "data": {
+    "channels": -1
+   }
+  },
+  {
+   "id": 21,
+   "plugin": "DormantAudio",
+   "model": "Moire",
+   "version": "2.0.0",
+   "params": [
+    {
+     "id": 0,
+     "value": 0.0
+    },
+    {
+     "id": 2,
+     "value": 0.0
+    }
+   ],
+   "pos": [
+    18,
+    2
+   ]
+  },
+  {
+   "id": 22,
+   "plugin": "Fundamental",
+   "model": "Scope",
+   "version": "2.6.4",
+   "params": [],
+   "pos": [
+    23,
+    2
+   ]
   }
  ],
  "cables": [
@@ -522,6 +595,62 @@
    "outputId": 0,
    "inputModuleId": 18,
    "inputId": 1,
+   "color": "#c91847"
+  },
+  {
+   "id": 27,
+   "outputModuleId": 19,
+   "outputId": 0,
+   "inputModuleId": 20,
+   "inputId": 0,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 28,
+   "outputModuleId": 19,
+   "outputId": 1,
+   "inputModuleId": 20,
+   "inputId": 1,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 29,
+   "outputModuleId": 19,
+   "outputId": 2,
+   "inputModuleId": 20,
+   "inputId": 2,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 30,
+   "outputModuleId": 19,
+   "outputId": 3,
+   "inputModuleId": 20,
+   "inputId": 3,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 31,
+   "outputModuleId": 20,
+   "outputId": 0,
+   "inputModuleId": 21,
+   "inputId": 4,
+   "color": "#0c8e15"
+  },
+  {
+   "id": 32,
+   "outputModuleId": 1,
+   "outputId": 3,
+   "inputModuleId": 21,
+   "inputId": 0,
+   "color": "#f3d03f"
+  },
+  {
+   "id": 33,
+   "outputModuleId": 21,
+   "outputId": 0,
+   "inputModuleId": 22,
+   "inputId": 0,
    "color": "#c91847"
   }
  ]

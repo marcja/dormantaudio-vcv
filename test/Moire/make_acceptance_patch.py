@@ -85,6 +85,20 @@ cable(moire2, B, scope2, 1, BLUE)
 cable(vca2, 0, scope3, 0, YELLOW)             # scope 3: the incoming gates, and A for comparison
 cable(moire2, A, scope3, 1, RED)
 
+# ---- row 2 (ACCEPTANCE "Bottom"): polyphony (SPEC §2.1). One mono gate stream, 4-channel PULSES CV -> 4 differently thinned copies ----
+# 8VERT with nothing patched outputs gain x 10 V: rows 1-4 give 0, 2.5, 5, 7.5 V. Merge makes one 4-channel cable.
+# With the PULSES knob at 0 and the default 10 V = full range, the channels get 0, 4, 8 and 12 pulses of 16.
+PULSES_CV = 4
+vert = mod(F, "8vert", F_V, 0, 2, {0: 0.0, 1: 0.25, 2: 0.5, 3: 0.75})
+merge = mod(F, "Merge", F_V, 8, 2, data={"channels": -1})
+moire3 = mod(M, "Moire", M_V, 18, 2, {0: 0.0, 2: 0.0})       # PULSES knob 0; PATTERN Burst, so densities are easy to see
+scope4 = mod(F, "Scope", F_V, 23, 2)
+for i in range(4):
+    cable(vert, i, merge, i, GREEN)           # 8VERT row i -> Merge input i
+cable(merge, 0, moire3, PULSES_CV, GREEN)     # 4-channel PULSES CV
+cable(lfo, 3, moire3, GATE, YELLOW)           # mono clock square -> Moire 3 GATE (applies to every channel)
+cable(moire3, A, scope4, 0, RED)              # scope 4: A, all four channels
+
 patch = {"version": "2.6.6", "zoom": 1.0, "gridOffset": [0, 0], "modules": modules, "cables": cables}
 out = Path(__file__).resolve().parent / "moire-acceptance.vcv"
 out.write_text(json.dumps(patch, indent=1))

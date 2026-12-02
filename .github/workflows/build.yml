@@ -82,7 +82,10 @@ jobs:
             "dist/${slug}-${version}-${{ matrix.platform }}.vcvplugin") ;;
             *) echo "::error::unexpected package name $pkg"; exit 1 ;;
           esac
-          zstd -dc "$pkg" | tar -t > contents.txt
+          # Decompress to a file first: macOS bsdtar stops reading at the end-of-archive marker, so piping zstd into
+          # tar can kill zstd with SIGPIPE ("Broken pipe"), which fails the step under pipefail.
+          zstd -dc "$pkg" -o pkg.tar
+          tar -tf pkg.tar > contents.txt
           for f in plugin.json res/ LICENSE LICENSE-art.md; do
             grep -q "^${slug}/${f}" contents.txt || { echo "::error::$f missing from $pkg"; cat contents.txt; exit 1; }
           done
@@ -93,7 +96,7 @@ jobs:
             mac-x64) lib=plugin.dylib; want="Mach-O 64-bit.*x86_64" ;;
             mac-arm64) lib=plugin.dylib; want="Mach-O 64-bit.*arm64" ;;
           esac
-          mkdir -p unpacked && zstd -dc "$pkg" | tar -x -C unpacked
+          mkdir -p unpacked && tar -xf pkg.tar -C unpacked
           info=$(file -b "unpacked/${slug}/${lib}")
           echo "$lib: $info"
           echo "$info" | grep -Eq "$want" || { echo "::error::$lib is not $want"; exit 1; }

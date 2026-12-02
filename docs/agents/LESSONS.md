@@ -25,6 +25,7 @@ Rules for this file:
 - 2026-11-30. When `onReset` (Initialize) re-rolls random internal state, make `onRandomize` do the same, because users expect Randomize to give a new random pattern. (VCV review 13, musician review P2-11)
 - 2026-11-30. When a module handles only channel 1, say "mono" in the port descriptions, and decide on polyphony before release, because poly cables silently lose channels 2 to 16 and adding polyphony later changes existing patches. (VCV review 6, musician review P2-10)
 - 2026-11-30. When a module must order events that come from the same source (clock and gate), keep any alignment delay short and make it a setting, because each Rack cable adds exactly one sample and a fixed 2 ms delay is audible as flamming. Moire: context-menu Clock/gate alignment, Off / 1 ms (default, the VCV voltage-standards reset window) / 2 ms. Also accept a reset that arrives just after the clock (Moire: 2 ms late-reset window). (VCV review 7 and 8, D2, musician review P1-2)
+- 2026-12-01. When a poly channel appears while the module runs, start its `dsp::SchmittTrigger`s low (`process(0.f, ...)`), not with `reset()`, because `reset()` leaves them uninitialized and a gate already high on the channel's first sample is then not seen as a rise. Poly sources often add a channel on the same sample as its first gate. (Moire polyphony, Rack review 1)
 - 2026-11-30. When adding lights, name them with `configLight`, because otherwise hovering a light shows no tooltip. (VCV review 16)
 
 ## Panel art (`tools/<Slug>/`, `res/<Slug>/`)
