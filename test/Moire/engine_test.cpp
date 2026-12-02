@@ -540,7 +540,7 @@ static void testTrigger() {
 // A test rig around Core: mono or poly inputs, held levels, one call per sample.
 struct Rig {
 	std::unique_ptr<Core> core{new Core}; // about 100 KB: keep it off the stack
-	Frame f; Options o; Output out;
+	Frame f; Options o; Result out;
 	unsigned seed = 1; int draws = 0;
 	int stepsA = 0, stepsB = 0; // samples with A or B high, channel 0
 	Rig() { f.pattern = Pattern::BURST; f.steps = 3.f / 15.f; /* S = 4 */ f.pulses = 2.f / 16.f; /* P = 2: A A B B */ }
@@ -587,12 +587,29 @@ static void testCoreModes() {
 	// Entering clock mode with a gate held doesn't replay its rise from the delay line
 	{ Rig r; Rig::set(r.f.gate, 0.f); r.tick();
 	  r.f.gate.v.fill(5.f); r.tick(5); int k = r.core->poly.eng[0].k;
-	  Rig::set(r.f.clock, 0.f); r.tick(100);                   // patch CLOCK mid-gate
-	  CHECK(r.core->poly.eng[0].k == k && r.core->poly.eng[0].gateHigh); }
+	  Rig::set(r.f.clock, 0.f);                                // patch CLOCK mid-gate
+	  bool steady = true; for (int i = 0; i < 100; i++) { r.tick(); steady &= r.out.a[0] + r.out.b[0] == 5.f; }
+	  CHECK(steady && r.core->poly.eng[0].k == k && r.core->poly.eng[0].gateHigh); }
+	// The alignment follows a sample-rate change: 1 ms = 96 samples at 96 kHz
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);
+	  r.f.sampleRate = 96000.f; r.f.dt = 1.f / 96000.f; r.tick();
+	  r.f.gate.v.fill(5.f); r.tick(96); CHECK(r.out.a[0] == 0.f); r.tick(); CHECK(r.out.a[0] == 5.f);
+	  r.f.gate.v.fill(0.f); r.tick(200); CHECK(!r.core->poly.eng[0].gateHigh && r.out.a[0] == 0.f); } // the fall arrives too
+	// CLOCK's trigger follows CLOCK in every mode: CLOCK held high while GATE is re-patched is not a new step
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);   // clock mode, k = 0
+	  r.f.gate.channels = 0; r.tick(); r.f.clock.v.fill(5.f); r.tick(5);                        // CLOCK only: steps, k = 1
+	  CHECK(r.core->poly.eng[0].k == 1);
+	  r.f.gate.channels = 1; r.tick(5); CHECK(r.core->poly.eng[0].k == 1); }                  // GATE back: no step
+	// Initialize (Core::reset) in clock mode with GATE held: the first sample is a load, not a replayed rise
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);
+	  r.f.gate.v.fill(5.f); r.tick(100); r.core->reset();
+	  bool steady = true; for (int i = 0; i < 100; i++) { r.tick(); steady &= r.out.a[0] + r.out.b[0] == 5.f; }
+	  CHECK(steady && !r.core->poly.eng[0].gateHigh); }
 }
 
 static void testCoreOrder() {
-	// Reset and CLOCK in the same sample: reset first, so this step is position 0 (§4.2)
+	// Reset and CLOCK in the same sample: this step is position 0 (§4.2). (Reset after CLOCK would give the same
+	// result through the late-reset path, so this checks the outcome, not the order.)
 	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); Rig::set(r.f.reset, 0.f); r.tick();
 	  for (int i = 0; i < 3; i++) r.pulse(r.f.clock, 10, 300);
 	  CHECK(r.core->poly.eng[0].k == 2);
@@ -641,6 +658,25 @@ static void testCoreButtonAndReroll() {
 }
 
 static void testCorePoly() {
+	// A mono cable applies to every channel: mono FLIP high flips channels 1-3 of a 3-channel GATE
+	{ Rig r; Rig::set(r.f.gate, 0.f, 3); Rig::set(r.f.flip, 5.f, 1); r.tick();
+	  r.f.gate.v.fill(5.f); r.tick();                       // position 0 is an A step, flipped to B
+	  for (int c = 0; c < 3; c++) CHECK(r.out.b[c] == 5.f && r.out.a[c] == 0.f); }
+	// Poly RESET, FLIP and PULSES CV act channel by channel
+	{ Rig r; Rig::set(r.f.gate, 0.f, 2); Rig::set(r.f.reset, 0.f, 2); Rig::set(r.f.flip, 0.f, 2); Rig::set(r.f.pulsesCv, 0.f, 2); r.tick();
+	  r.pulse(r.f.gate); r.pulse(r.f.gate, 10, 200);        // both channels at k = 1; 4 ms later, so not a late reset
+	  r.f.reset.v[1] = 5.f; r.tick(200); r.f.reset.v[1] = 0.f; r.tick();
+	  CHECK(!r.core->poly.eng[0].resetArmed && r.core->poly.eng[1].resetArmed);
+	  r.f.flip.v[1] = 5.f; r.f.pulsesCv.v[1] = -10.f; r.tick(); // channel 2 only: P = 0 (all B), flipped to all A
+	  r.f.gate.v.fill(5.f); r.tick();                       // channel 1 at k = 2: B; channel 2 at k = 0: A
+	  CHECK(r.out.b[0] == 5.f && r.out.a[0] == 0.f && r.out.a[1] == 5.f && r.out.b[1] == 0.f);
+	  CHECK(r.core->poly.eng[0].k == 2 && r.core->poly.eng[1].k == 0); }
+	// A channel that drops out mid-gate in clock mode comes back silent: its delay line was cleared
+	{ Rig r; Rig::set(r.f.gate, 0.f, 2); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);
+	  r.f.gate.v.fill(5.f); r.tick(60);
+	  r.f.gate.channels = 1; r.tick(); r.f.gate.channels = 2; r.f.gate.v[1] = 0.f;
+	  int highs = 0; for (int i = 0; i < 200; i++) { r.f.gate.v[1] = 0.f; r.tick(); highs += r.out.a[1] > 0.f || r.out.b[1] > 0.f; }
+	  CHECK(highs == 0); }
 	// Channel count = widest input; a mono CV applies to all channels, a poly CV channel by channel
 	{ Rig r; Rig::set(r.f.gate, 0.f, 3); Rig::set(r.f.phaseCv, 0.f, 1); r.tick(); CHECK(r.out.channels == 3);
 	  Rig::set(r.f.phaseCv, 0.f, 5); r.f.phaseCv.v[1] = 10.f / 4.f; // channel 2 rotated one step (S = 4)

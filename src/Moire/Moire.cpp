@@ -44,7 +44,7 @@ struct Moire : Module {
 	// triggers per poly channel, and the one shared random ranking (SPEC §2.1). This file copies voltages in and out.
 	moire::Core core;
 	moire::Frame frame;   // reused every sample: no per-sample construction of the 6 x 16 voltages
-	moire::Output result;
+	moire::Result result;
 
 	// Shift: PULSES and STEPS are swapped for the STRIDE and PHASE knobs (§6.3). Not saved: a patch always opens
 	// with Shift off. Written on the audio thread, read by the widget.
@@ -165,6 +165,7 @@ struct Moire : Module {
 		scale("phaseCv", phsScale);
 	}
 
+	static_assert(moire::MAX_CHANNELS == PORT_MAX_CHANNELS, "readIn copies a Port's whole voltage array");
 	static void readIn(moire::PolyIn& d, Input& in) {
 		d.channels = in.getChannels();
 		std::copy_n(in.getVoltages(), moire::MAX_CHANNELS, d.v.begin()); // all 16, as getPolyVoltage(c) would read

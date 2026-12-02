@@ -361,6 +361,7 @@ struct DelayLine {
 
 // Rack 2's dsp::SchmittTrigger (float), rebuilt here so the engine stays Rack-free. It starts UNSET: the first
 // sample sets the level without an event, so a gate already high when a patch loads is not a rise.
+// State and Event stay unscoped enums, mirroring Rack's, so the code reads the same as Rack's.
 struct Trigger {
 	enum State : std::uint8_t { LOW, HIGH, UNSET };
 	enum Event { NONE = 0, RISE = 1, FALL = -1 };
@@ -389,7 +390,8 @@ struct PolyIn {
 // One sample of everything the module reads: jacks, knobs and switches as Rack stores them, and UI requests.
 struct Frame {
 	PolyIn gate, clock, reset, flip, pulsesCv, phaseCv;
-	float pulses = 0.5f, steps = 1.f, stride = 1.f, phase = 0.f; // knob values (Moire.cpp configParam ranges)
+	// Knob values in Moire.cpp's configParam ranges. These defaults are for tests: Moire.cpp sets every field each sample.
+	float pulses = 0.5f, steps = 1.f, stride = 1.f, phase = 0.f;
 	Pattern pattern = Pattern::EUCLID;
 	Route route = Route::SPLIT;
 	bool button = false; // RESET button held
@@ -405,7 +407,7 @@ struct Options {
 	CvScale pls = CvScale::CONTINUOUS, phs = CvScale::CONTINUOUS; // §7
 };
 
-struct Output {
+struct Result {
 	int channels = 1;
 	std::array<float, MAX_CHANNELS> a{}, b{}; // [0, channels) are meaningful
 	bool cycleStart = false;  // channel 1 reached cycle position 0 (step event or late reset): flash the cycle LED
@@ -469,7 +471,7 @@ struct Core {
 
 	// One sample. `rng()` returns a float in [0, 1) and is called only to re-roll.
 	template <class Rng>
-	void process(const Frame& f, const Options& o, Rng&& rng, Output& out) {
+	void process(const Frame& f, const Options& o, Rng&& rng, Result& out) {
 		if (o.align != alignApplied || f.sampleRate != alignRate) applyAlign(o.align, f.sampleRate);
 
 		// Channel count: the widest input (§2.1). Channels that dropped out are cleared.
