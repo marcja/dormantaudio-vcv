@@ -68,7 +68,7 @@ Mark each check ✅ or ❌, with a note for anything that fails.
 | 5.7c | PULSES fully left, PHASE stored at 0. Patch a 0–10 V saw LFO into PULSES CV, then a ±5 V saw LFO into PHASE CV. | PULSES climbs from 0 to 16 once per LFO cycle, without sitting at 16 for most of it. PHASE rotates the pattern exactly once per LFO cycle. | |
 | 5.7d | Right-click → **Pulses CV → Stepped** and **Phase CV → Stepped**. PULSES fully left. Patch a quantized sequencer playing C, D, E, G into PULSES CV. | The tooltip shows Pulses 0, 2, 4, 7 on the four notes. The same notes into PHASE CV rotate by 0, 2, 4, 7 steps (mod STEPS). | |
 | 5.8 | Turn Shift on, save the patch, close Rack, reopen it. | Same pattern (RANDOM ranking kept), same PULSES, STEPS, Phase, Stride and menu options. Shift is off. The pattern restarts at step 1. | |
-| 5.9 | Right-click Moire → Initialize, then Randomize. | Initialize: default knobs (Stride 1, Phase 0), Shift off, new ranking, menu options back to default. Randomize: all four knobs and the switches jump, and RANDOM gets a new ranking. | |
+| 5.9 | Right-click Moire → Initialize, then Randomize. | Initialize: default knobs (Stride 1, Phase 0), Shift off, new ranking, menu options back to default, A/B pills and cycle LED dark at once (no fade). Randomize: all four knobs and the switches jump, and RANDOM gets a new ranking. | |
 
 ## 6. Late reset (Moire 2, clock mode)
 

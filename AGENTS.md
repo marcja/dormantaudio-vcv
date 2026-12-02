@@ -15,7 +15,7 @@ full layout and the "Adding a module" steps. Modules today: **Moire** (gate mask
 | Command | What it does | Needs |
 |---|---|---|
 | `make check` | **Run before you say you are done.** All module tests plus `check-manifest`. Same command CI runs | clang++ or g++, python3 |
-| `make test` / `make test-<Slug>` | Engine tests under ASan and UBSan (about 4 s cold) | compiler |
+| `make test` / `make test-<Slug>` | Engine tests, twice: under ASan and UBSan with engine asserts, then with Rack's release flags (about 6 s cold) | compiler |
 | `make check-manifest` | `tools/check_manifest.py`: plugin.json, module registration, Makefile and README wiring | python3 |
 | `make check-rack` | Syntax-checks plugin sources against Rack 2 headers as C++17, the same mode the plugin builds with. Use it when you can't build the plugin. Not a link or run test | github.com access (first run about 20 s, then cached) |
 | `python3 tools/new_module.py <Slug> ...` | Scaffolds a new module and wires it in everywhere (see the `add-module` skill) | python3 |
