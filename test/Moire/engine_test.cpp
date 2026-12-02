@@ -2,6 +2,7 @@
 #include "engine.hpp"
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -515,6 +516,198 @@ static void testPoly() {
 	  CHECK(!v.resets(reset, none, false, true, false, Pattern::EUCLID, rank, rng) && rank != before && calls == MAX_LEN - 1); }
 }
 
+// ---- the whole module, sample by sample (moire::Core, what Moire.cpp runs) ----
+
+// Rack's dsp::SchmittTrigger semantics: UNSET until the first sample, which sets the level without an event.
+static void testTrigger() {
+	Trigger t;
+	CHECK(t.process(5.f, 0.2f, 0.4f) == Trigger::NONE && t.isHigh());           // high at load: not a rise
+	CHECK(t.process(0.3f, 0.2f, 0.4f) == Trigger::NONE && t.isHigh());          // hysteresis
+	CHECK(t.process(0.2f, 0.2f, 0.4f) == Trigger::FALL && !t.isHigh());
+	CHECK(t.process(0.39f, 0.2f, 0.4f) == Trigger::NONE);
+	CHECK(t.process(0.4f, 0.2f, 0.4f) == Trigger::RISE);
+	CHECK(t.process(std::numeric_limits<float>::quiet_NaN(), 0.2f, 0.4f) == Trigger::NONE && t.isHigh());
+	Trigger u; CHECK(u.process(0.3f, 0.2f, 0.4f) == Trigger::NONE && u.s == Trigger::UNSET); // between: still UNSET
+	CHECK(u.process(1.f, 0.2f, 0.4f) == Trigger::NONE && u.isHigh());
+	Trigger w; w.process(0.f, 0.2f, 0.4f); CHECK(w.process(1.f, 0.2f, 0.4f) == Trigger::RISE);
+	t.reset(); CHECK(t.s == Trigger::UNSET);
+	// Switch positions round like std::round, NaN and below 0 go to the left position
+	CHECK(switchPos(0.f) == 0 && switchPos(0.49f) == 0 && switchPos(0.5f) == 1 && switchPos(1.49f) == 1 && switchPos(1.5f) == 2);
+	CHECK(switchPos(7.f) == 2 && switchPos(-3.f) == 0 && switchPos(std::numeric_limits<float>::quiet_NaN()) == 0);
+	CHECK(patternFrom(2.f) == Pattern::RANDOM && routeFrom(0.f) == Route::ACCENT && routeFrom(1.f) == Route::SPLIT);
+}
+
+// A test rig around Core: mono or poly inputs, held levels, one call per sample.
+struct Rig {
+	std::unique_ptr<Core> core{new Core}; // about 100 KB: keep it off the stack
+	Frame f; Options o; Result out;
+	unsigned seed = 1; int draws = 0;
+	int stepsA = 0, stepsB = 0; // samples with A or B high, channel 0
+	Rig() { f.pattern = Pattern::BURST; f.steps = 3.f / 15.f; /* S = 4 */ f.pulses = 2.f / 16.f; /* P = 2: A A B B */ }
+	static void set(PolyIn& in, float v, int ch = 1) { in.channels = ch; in.v.fill(v); }
+	void tick(int n = 1) {
+		for (int i = 0; i < n; i++) {
+			for (PolyIn* in : {&f.gate, &f.clock, &f.reset, &f.flip, &f.pulsesCv, &f.phaseCv}) // as Rack: 0 V past the channel count
+				for (int c = in->channels > 0 ? in->channels : 0; c < MAX_CHANNELS; c++) in->v[c] = 0.f;
+			core->process(f, o, [&] { draws++; seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.f; }, out);
+			stepsA += out.a[0] > 0.f; stepsB += out.b[0] > 0.f;
+			f.reroll = false;
+		}
+	}
+	// A gate (or clock) pulse of `len` samples followed by `gap` low samples
+	void pulse(PolyIn& in, int len = 10, int gap = 10, float v = 5.f) { in.v.fill(v); tick(len); in.v.fill(0.f); tick(gap); }
+};
+
+static void testCoreModes() {
+	// GATE only: gate mode. Each gate steps, then routes; outputs copy the voltage exactly. A A B B
+	{ Rig r; Rig::set(r.f.gate, 0.f); r.tick();
+	  bool a[4];
+	  for (int i = 0; i < 4; i++) { r.f.gate.v.fill(7.3f); r.tick(); a[i] = r.out.a[0] == 7.3f && r.out.b[0] == 0.f;
+	                                bool b = r.out.b[0] == 7.3f && r.out.a[0] == 0.f; CHECK(a[i] != b); r.f.gate.v.fill(0.f); r.tick(5); }
+	  CHECK(a[0] && a[1] && !a[2] && !a[3]);
+	  CHECK(r.core->poly.eng[0].k == 3 && r.out.channels == 1); }
+	// GATE + CLOCK: clock mode. CLOCK steps; GATE alone doesn't. GATE is delayed by the alignment (1 ms = 48 samples)
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick();
+	  r.pulse(r.f.clock);                                    // position 0 (A)
+	  CHECK(r.core->poly.eng[0].k == 0);
+	  r.pulse(r.f.gate, 10, 200); r.pulse(r.f.gate, 10, 200);
+	  CHECK(r.core->poly.eng[0].k == 0 && r.stepsA == 20 && r.stepsB == 0);
+	  r.f.gate.v.fill(5.f); r.tick(); CHECK(r.out.a[0] == 0.f); // not yet: 48 samples late
+	  r.tick(47); CHECK(r.out.a[0] == 0.f); r.tick(); CHECK(r.out.a[0] == 5.f); // 48 samples after the rise
+	  r.f.gate.v.fill(0.f); r.tick(100);
+	  r.o.align = 0; r.tick();                                 // alignment off: no delay
+	  r.f.gate.v.fill(5.f); r.tick(); CHECK(r.out.a[0] == 5.f); r.f.gate.v.fill(0.f); r.tick(5);
+	  r.o.align = 2; r.tick(); r.f.gate.v.fill(5.f); r.tick(96); CHECK(r.out.a[0] == 0.f); r.tick(); CHECK(r.out.a[0] == 5.f); }
+	// CLOCK only: gate generator. The clock is the stream, in plain gate mode, undelayed (§4.4)
+	{ Rig r; Rig::set(r.f.clock, 0.f); r.tick();
+	  for (int i = 0; i < 4; i++) r.pulse(r.f.clock, 10, 10);
+	  CHECK(r.core->poly.eng[0].k == 3 && r.stepsA == 20 && r.stepsB == 20); }
+	// Nothing patched: one channel, silent
+	{ Rig r; r.tick(10); CHECK(r.out.channels == 1 && r.stepsA == 0 && r.stepsB == 0); }
+	// Entering clock mode with a gate held doesn't replay its rise from the delay line
+	{ Rig r; Rig::set(r.f.gate, 0.f); r.tick();
+	  r.f.gate.v.fill(5.f); r.tick(5); int k = r.core->poly.eng[0].k;
+	  Rig::set(r.f.clock, 0.f);                                // patch CLOCK mid-gate
+	  bool steady = true; for (int i = 0; i < 100; i++) { r.tick(); steady &= r.out.a[0] + r.out.b[0] == 5.f; }
+	  CHECK(steady && r.core->poly.eng[0].k == k && r.core->poly.eng[0].gateHigh); }
+	// The alignment follows a sample-rate change: 1 ms = 96 samples at 96 kHz
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);
+	  r.f.sampleRate = 96000.f; r.f.dt = 1.f / 96000.f; r.tick();
+	  r.f.gate.v.fill(5.f); r.tick(96); CHECK(r.out.a[0] == 0.f); r.tick(); CHECK(r.out.a[0] == 5.f);
+	  r.f.gate.v.fill(0.f); r.tick(200); CHECK(!r.core->poly.eng[0].gateHigh && r.out.a[0] == 0.f); } // the fall arrives too
+	// CLOCK's trigger follows CLOCK in every mode: CLOCK held high while GATE is re-patched is not a new step
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);   // clock mode, k = 0
+	  r.f.gate.channels = 0; r.tick(); r.f.clock.v.fill(5.f); r.tick(5);                        // CLOCK only: steps, k = 1
+	  CHECK(r.core->poly.eng[0].k == 1);
+	  r.f.gate.channels = 1; r.tick(5); CHECK(r.core->poly.eng[0].k == 1); }                  // GATE back: no step
+	// Initialize (Core::reset) in clock mode with GATE held: the first sample is a load, not a replayed rise
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);
+	  r.f.gate.v.fill(5.f); r.tick(100); r.core->reset();
+	  bool steady = true; for (int i = 0; i < 100; i++) { r.tick(); steady &= r.out.a[0] + r.out.b[0] == 5.f; }
+	  CHECK(steady && !r.core->poly.eng[0].gateHigh); }
+}
+
+static void testCoreOrder() {
+	// Reset and CLOCK in the same sample: this step is position 0 (§4.2). (Reset after CLOCK would give the same
+	// result through the late-reset path, so this checks the outcome, not the order.)
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); Rig::set(r.f.reset, 0.f); r.tick();
+	  for (int i = 0; i < 3; i++) r.pulse(r.f.clock, 10, 300);
+	  CHECK(r.core->poly.eng[0].k == 2);
+	  r.f.reset.v.fill(5.f); r.f.clock.v.fill(5.f); r.tick();
+	  CHECK(r.core->poly.eng[0].k == 0 && r.out.cycleStart); }
+	// CLOCK and GATE in the same sample (alignment off): the gate is routed by the new step (§4.2)
+	{ Rig r; r.o.align = 0; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); r.tick();
+	  r.pulse(r.f.clock); r.pulse(r.f.clock);                 // position 1: A
+	  r.f.clock.v.fill(5.f); r.f.gate.v.fill(5.f); r.tick();   // position 2: B
+	  CHECK(r.core->poly.eng[0].k == 2 && r.out.b[0] == 5.f && r.out.a[0] == 0.f); }
+	// Late reset: a reset 1 ms after the clock makes that step position 0 and flashes the cycle LED (§6.1)
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.clock, 0.f); Rig::set(r.f.reset, 0.f); r.tick();
+	  r.pulse(r.f.clock, 10, 300); r.pulse(r.f.clock, 10, 300);
+	  r.f.clock.v.fill(5.f); r.tick(); CHECK(r.core->poly.eng[0].k == 2);
+	  r.tick(40); r.f.reset.v.fill(5.f); r.tick(); CHECK(r.core->poly.eng[0].k == 0 && r.out.cycleStart && !r.core->poly.eng[0].resetArmed); }
+	// Cycle flash only on channel 1 reaching position 0
+	{ Rig r; Rig::set(r.f.gate, 0.f); r.tick(); int flashes = 0;
+	  for (int i = 0; i < 8; i++) { r.f.gate.v.fill(5.f); r.tick(); flashes += r.out.cycleStart; r.f.gate.v.fill(0.f); r.tick(3); }
+	  CHECK(flashes == 2); }
+	// FLIP high: A and B trade places
+	{ Rig r; Rig::set(r.f.gate, 0.f); Rig::set(r.f.flip, 5.f); r.tick();
+	  r.f.gate.v.fill(5.f); r.tick(); CHECK(r.out.b[0] == 5.f && r.out.a[0] == 0.f); }
+	// Accent: B gets every gate
+	{ Rig r; r.f.route = Route::ACCENT; Rig::set(r.f.gate, 0.f); r.tick();
+	  for (int i = 0; i < 4; i++) r.pulse(r.f.gate, 10, 10);
+	  CHECK(r.stepsA == 20 && r.stepsB == 40); }
+}
+
+static void testCoreButtonAndReroll() {
+	// Short press resets every channel; a 2 s hold toggles Shift instead (§6.3)
+	{ Rig r; Rig::set(r.f.gate, 0.f, 3); r.tick();
+	  for (int i = 0; i < 2; i++) r.pulse(r.f.gate);
+	  r.f.button = true; r.tick(100); r.f.button = false; r.tick();
+	  for (int c = 0; c < 3; c++) CHECK(r.core->poly.eng[c].resetArmed);
+	  int toggles = 0; r.f.button = true;
+	  for (int i = 0; i < 48000 * 2 + 10; i++) { r.tick(); toggles += r.out.toggleShift; }
+	  r.f.button = false; r.tick(); CHECK(toggles == 1); }
+	// Re-roll: menu request re-rolls once; a reset re-rolls only with the option on in Random, once for all channels
+	{ Rig r; r.f.pattern = Pattern::RANDOM; Rig::set(r.f.reset, 0.f, 4); r.tick();
+	  Rank before = r.core->rank; r.f.reroll = true; r.tick();
+	  CHECK(r.core->rank != before && r.draws == MAX_LEN - 1);
+	  before = r.core->rank; r.draws = 0; r.f.reset.v.fill(5.f); r.tick(); r.f.reset.v.fill(0.f); r.tick();
+	  CHECK(r.core->rank == before && r.draws == 0);
+	  r.o.resetRerolls = true; r.f.reset.v.fill(5.f); r.tick();
+	  CHECK(r.core->rank != before && r.draws == MAX_LEN - 1); }
+}
+
+static void testCorePoly() {
+	// A mono cable applies to every channel: mono FLIP high flips channels 1-3 of a 3-channel GATE
+	{ Rig r; Rig::set(r.f.gate, 0.f, 3); Rig::set(r.f.flip, 5.f, 1); r.tick();
+	  r.f.gate.v.fill(5.f); r.tick();                       // position 0 is an A step, flipped to B
+	  for (int c = 0; c < 3; c++) CHECK(r.out.b[c] == 5.f && r.out.a[c] == 0.f); }
+	// Poly RESET, FLIP and PULSES CV act channel by channel
+	{ Rig r; Rig::set(r.f.gate, 0.f, 2); Rig::set(r.f.reset, 0.f, 2); Rig::set(r.f.flip, 0.f, 2); Rig::set(r.f.pulsesCv, 0.f, 2); r.tick();
+	  r.pulse(r.f.gate); r.pulse(r.f.gate, 10, 200);        // both channels at k = 1; 4 ms later, so not a late reset
+	  r.f.reset.v[1] = 5.f; r.tick(200); r.f.reset.v[1] = 0.f; r.tick();
+	  CHECK(!r.core->poly.eng[0].resetArmed && r.core->poly.eng[1].resetArmed);
+	  r.f.flip.v[1] = 5.f; r.f.pulsesCv.v[1] = -10.f; r.tick(); // channel 2 only: P = 0 (all B), flipped to all A
+	  r.f.gate.v.fill(5.f); r.tick();                       // channel 1 at k = 2: B; channel 2 at k = 0: A
+	  CHECK(r.out.b[0] == 5.f && r.out.a[0] == 0.f && r.out.a[1] == 5.f && r.out.b[1] == 0.f);
+	  CHECK(r.core->poly.eng[0].k == 2 && r.core->poly.eng[1].k == 0); }
+	// A channel that drops out mid-gate in clock mode comes back silent: its delay line was cleared
+	{ Rig r; Rig::set(r.f.gate, 0.f, 2); Rig::set(r.f.clock, 0.f); r.tick(); r.pulse(r.f.clock);
+	  r.f.gate.v.fill(5.f); r.tick(60);
+	  r.f.gate.channels = 1; r.tick(); r.f.gate.channels = 2; r.f.gate.v[1] = 0.f;
+	  int highs = 0; for (int i = 0; i < 200; i++) { r.f.gate.v[1] = 0.f; r.tick(); highs += r.out.a[1] > 0.f || r.out.b[1] > 0.f; }
+	  CHECK(highs == 0); }
+	// Channel count = widest input; a mono CV applies to all channels, a poly CV channel by channel
+	{ Rig r; Rig::set(r.f.gate, 0.f, 3); Rig::set(r.f.phaseCv, 0.f, 1); r.tick(); CHECK(r.out.channels == 3);
+	  Rig::set(r.f.phaseCv, 0.f, 5); r.f.phaseCv.v[1] = 10.f / 4.f; // channel 2 rotated one step (S = 4)
+	  r.tick(); CHECK(r.out.channels == 5);
+	  r.f.gate.v.fill(5.f); r.tick();                       // position 0: A on channel 1, B on channel 2 (rotated)
+	  CHECK(r.out.a[0] == 5.f && r.out.b[1] == 5.f && r.out.a[2] == 5.f);
+	  CHECK(r.out.a[3] == 0.f && r.out.b[3] == 0.f);         // GATE has 3 channels: channels 4, 5 see 0 V
+	  CHECK(r.out.p0.phase == 0); }
+	// A channel that appears with its gate already high counts that gate as a rise (§2.1)...
+	{ Rig r; Rig::set(r.f.gate, 0.f, 1); r.tick();
+	  Rig::set(r.f.gate, 5.f, 2); r.tick();
+	  CHECK(r.core->poly.eng[1].k == 0 && r.out.a[1] == 5.f); }
+	// ...but a gate already high on the very first sample (patch load) does not
+	{ Rig r; Rig::set(r.f.gate, 5.f, 2); r.tick();
+	  CHECK(r.core->poly.eng[0].k == -1 && r.core->poly.eng[1].k == -1); }
+	// A channel that drops out comes back from power-on state
+	{ Rig r; Rig::set(r.f.gate, 0.f, 2); r.tick();
+	  for (int i = 0; i < 3; i++) r.pulse(r.f.gate);
+	  CHECK(r.core->poly.eng[1].k == 2);
+	  r.f.gate.channels = 1; r.tick(); CHECK(r.out.channels == 1 && r.core->poly.eng[1].k == -1);
+	  r.f.gate.channels = 2; r.tick(); r.pulse(r.f.gate); CHECK(r.core->poly.eng[1].k == 0 && r.core->poly.eng[0].k == 3); }
+	// reset(): power-on state, keeps the ranking, and the next first sample is a load again
+	{ Rig r; Rig::set(r.f.gate, 0.f); r.tick(); r.pulse(r.f.gate); Rank keep = r.core->rank = newRank([] { return 0.3f; });
+	  r.core->reset(); CHECK(r.core->poly.eng[0].k == -1 && r.core->rank == keep && !r.core->started);
+	  r.f.gate.v.fill(5.f); r.tick(); CHECK(r.core->poly.eng[0].k == -1); }
+	// NaN or infinite CV and knobs: no UB, outputs stay finite copies of the gate
+	{ Rig r; float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+	  Rig::set(r.f.gate, 0.f); Rig::set(r.f.pulsesCv, nan); Rig::set(r.f.phaseCv, inf); r.f.stride = nan; r.f.steps = -inf; r.tick();
+	  r.f.gate.v.fill(5.f); r.tick(); CHECK(r.out.a[0] + r.out.b[0] == 5.f && r.out.p0.valid()); }
+}
+
 int main(int argc, char** argv) {
 	testMapping();
 	testRank();
@@ -530,6 +723,11 @@ int main(int argc, char** argv) {
 	testResetButton();
 	testDelayLine();
 	testPoly();
+	testTrigger();
+	testCoreModes();
+	testCoreOrder();
+	testCoreButtonAndReroll();
+	testCorePoly();
 	testGolden(argc > 1 ? argv[1] : "test/Moire/golden.txt");
 	std::printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

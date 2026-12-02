@@ -14,7 +14,7 @@ Rules for this file:
 
 - 2026-11-30. When mapping a float (knob, CV) to an int, make the function total: NaN and ±Inf map to a finite value before any cast, because a float-to-int cast of NaN is undefined behaviour. Rack 2 zeroes non-finite cable voltages, but hardware ports and future callers may not. Test NaN, +Inf and -Inf. (C++ review M1)
 - 2026-11-30. Rack's `compile.mk` builds plugins with `-std=c++11`, while `make test` used C++17, so a C++17 feature passed the tests and failed the plugin build. Fixed (VCV review 5, C++ review M3): the Makefile adds `-std=c++17` after `plugin.mk`, so plugin and tests now share C++17. Avoid C++17 library features that need a newer macOS libc++ (`std::optional::value`, `std::visit`, `std::filesystem`, aligned new); `make check-rack` and the CI mac-x64 build catch most of it.
-- 2026-11-30. When logic in `<Slug>.cpp` `process()` decides behaviour the spec defines (mode detection, event order, delays), move it into the pure engine so `make test` covers it, because the Rack glue has no tests. (C++ review M4)
+- 2026-11-30. When logic in `<Slug>.cpp` `process()` decides behaviour the spec defines (mode detection, event order, delays), move it into the pure engine so `make test` covers it, because the Rack glue has no tests. Moire: `moire::Core` runs a whole sample; `Moire.cpp` only copies voltages in and out. (C++ review M4)
 
 ## Rack plumbing (`src/<Slug>/<Slug>.cpp`, `plugin.json`, persistence)
 
