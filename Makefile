@@ -53,11 +53,11 @@ test-Moire: build/Moire/engine_test build/Moire/engine_test_release
 	./build/Moire/engine_test test/Moire/golden.txt
 	./build/Moire/engine_test_release test/Moire/golden.txt
 
-build/Moire/engine_test: test/Moire/engine_test.cpp src/Moire/engine.hpp
+build/Moire/engine_test: test/Moire/engine_test.cpp src/Moire/engine.hpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(TEST_FLAGS) -Isrc/Moire $< -o $@
 
-build/Moire/engine_test_release: test/Moire/engine_test.cpp src/Moire/engine.hpp
+build/Moire/engine_test_release: test/Moire/engine_test.cpp src/Moire/engine.hpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(RELEASE_TEST_FLAGS) -Isrc/Moire $< -o $@
 

@@ -183,13 +183,16 @@ struct Moire : Module {
 		scale("phaseCv", phsScale);
 	}
 
+	// Menu options as read once per sample, so every channel sees the same values.
+	struct Options { bool pulsesRelative; moire::CvScale pls, phs; };
+
 	// Parameters for channel c: knobs and switches are shared, PULSES CV, PHASE CV and FLIP are per channel (§2.1).
-	moire::Params resolve(int c, moire::Pattern pattern, moire::Route out, bool flipHigh) {
+	moire::Params resolve(int c, moire::Pattern pattern, moire::Route out, bool flipHigh, const Options& o) {
 		moire::Params p;
 		p.pattern = pattern;
 		p.S = moire::stepsFrom(params[STEPS_PARAM].getValue());
-		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getPolyVoltage(c), p.S, pulsesRelative, plsScale);
-		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getPolyVoltage(c), p.S, phsScale);
+		p.P = moire::pulsesFrom(params[PULSES_PARAM].getValue(), inputs[PULSES_INPUT].getPolyVoltage(c), p.S, o.pulsesRelative, o.pls);
+		p.phase = moire::phaseFrom(moire::phaseKnob(params[PHASE_PARAM].getValue()), inputs[PHASE_INPUT].getPolyVoltage(c), p.S, o.phs);
 		p.stride = moire::strideFrom(params[STRIDE_PARAM].getValue());
 		p.swap = moire::swapFor(out, flipHigh);
 		p.rank = rank;
@@ -250,6 +253,8 @@ struct Moire : Module {
 			edge[c] = rstT[c].processEvent(inputs[RESET_INPUT].getPolyVoltage(c), CTL_OFF, CTL_ON) == dsp::SchmittTrigger::TRIGGERED;
 		poly.resets(reset, edge, be.reset, rerollRequest.exchange(false), resetRerolls, pattern, rank, rng);
 
+		const Options opt{pulsesRelative.load(std::memory_order_relaxed), plsScale.load(std::memory_order_relaxed),
+			phsScale.load(std::memory_order_relaxed)};
 		moire::Params p0;
 		for (int c = 0; c < C; c++) {
 			moire::Engine& eng = poly.eng[c];
@@ -261,7 +266,7 @@ struct Moire : Module {
 			float gate = clockMode ? delayed : gateIn;
 
 			flipT[c].process(inputs[FLIP_INPUT].getPolyVoltage(c), CTL_OFF, CTL_ON);
-			moire::Params p = resolve(c, pattern, out, flipT[c].isHigh());
+			moire::Params p = resolve(c, pattern, out, flipT[c].isHigh(), opt);
 
 			// Order within a sample: reset, then CLK, then GATE (SPEC §4.2).
 			bool stepped = false, lateReset = false;
@@ -376,6 +381,7 @@ float PhaseQuantity::steps() {
 }
 // Aim for the middle of the step, so φ = ⌊f·S⌋ gives back the typed count.
 void PhaseQuantity::setDisplayValue(float v) {
+	if (!std::isfinite(v)) return;
 	int S = static_cast<int>(steps());
 	int n = (static_cast<int>(std::round(clamp(v, -1e6f, 1e6f))) % S + S) % S;
 	setValue((n + 0.5f) / S);

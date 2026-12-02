@@ -182,11 +182,11 @@ test-{slug}: build/{slug}/engine_test build/{slug}/engine_test_release
 	./build/{slug}/engine_test
 	./build/{slug}/engine_test_release
 
-build/{slug}/engine_test: test/{slug}/engine_test.cpp src/{slug}/engine.hpp
+build/{slug}/engine_test: test/{slug}/engine_test.cpp src/{slug}/engine.hpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(TEST_FLAGS) -Isrc/{slug} $< -o $@
 
-build/{slug}/engine_test_release: test/{slug}/engine_test.cpp src/{slug}/engine.hpp
+build/{slug}/engine_test_release: test/{slug}/engine_test.cpp src/{slug}/engine.hpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(RELEASE_TEST_FLAGS) -Isrc/{slug} $< -o $@
 

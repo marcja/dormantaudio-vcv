@@ -9,9 +9,12 @@
 
 // Engine preconditions are checked with assert() in the test build (make test defines ENGINE_ASSERTS) and cost
 // nothing in the plugin, where the mapping functions already guarantee them.
+// Not assert(), so NDEBUG can't silently turn them off.
 #ifdef ENGINE_ASSERTS
-#include <cassert>
-#define MOIRE_ASSERT(cond) assert(cond)
+#include <cstdio>
+#include <cstdlib>
+#define MOIRE_ASSERT(cond) \
+	do { if (!(cond)) { std::fprintf(stderr, "%s:%d: MOIRE_ASSERT(%s) failed\n", __FILE__, __LINE__, #cond); std::abort(); } } while (0)
 #else
 #define MOIRE_ASSERT(cond) ((void)0)
 #endif
@@ -155,6 +158,7 @@ struct Params {
 	Rank rank = identityRank(); // the random ranking (§3); the module owns it and copies it in
 
 	bool valid() const { return S >= 1 && S <= MAX_LEN && P >= 0 && phase >= 0 && phase < S && stride >= 1 && stride <= MAX_LEN; }
+	// Must compare every field: Engine::settle() caches target() on it.
 	bool operator==(const Params& o) const {
 		return pattern == o.pattern && S == o.S && P == o.P && phase == o.phase && stride == o.stride && swap == o.swap && rank == o.rank;
 	}
@@ -187,7 +191,7 @@ struct Engine {
 	int cacheStep = -2;      // -2: nothing cached
 	bool cacheA = false;
 
-	// Would a gate on the current step go to A?
+	// Would a gate on the current step go to A? Reads only `p` and `step`: settle() caches the result on those two.
 	bool target(const Params& p) const {
 		MOIRE_ASSERT(p.valid());
 		// Only the current step is needed: read the base pattern at the rotated index (same as pattern()[step]).
