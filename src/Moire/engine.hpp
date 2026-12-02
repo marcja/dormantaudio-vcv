@@ -14,7 +14,12 @@
 #include <cstdio>
 #include <cstdlib>
 #define MOIRE_ASSERT(cond) \
-	do { if (!(cond)) { std::fprintf(stderr, "%s:%d: MOIRE_ASSERT(%s) failed\n", __FILE__, __LINE__, #cond); std::abort(); } } while (0)
+	do { \
+		if (!(cond)) { \
+			std::fprintf(stderr, "%s:%d: MOIRE_ASSERT(%s) failed\n", __FILE__, __LINE__, #cond); \
+			std::abort(); \
+		} \
+	} while (0)
 #else
 #define MOIRE_ASSERT(cond) ((void)0)
 #endif
@@ -25,7 +30,7 @@ inline constexpr int MAX_LEN = 16;
 
 enum class Pattern : std::uint8_t { BURST = 0, EUCLID = 1, RANDOM = 2 }; // PATTERN switch value, left to right
 
-using Steps = std::array<bool, MAX_LEN>;   // only [0, S) is meaningful
+using Steps = std::array<bool, MAX_LEN>;        // only [0, S) is meaningful
 using Rank = std::array<std::uint8_t, MAX_LEN>; // rank[k] = step with priority k (k = 0 passes first)
 
 // Total: NaN maps to 0 and ±Inf to an end (clamp01) or to 0 (wrap01), so no non-finite value reaches an int cast.
@@ -93,7 +98,9 @@ Rank newRank(Rng&& rng) {
 		int j = static_cast<int>(rng() * (i + 1));
 		if (j > i) j = i; // guard against rng() == 1.0
 		if (j < 0) j = 0; // and against an rng() below 0
-		std::uint8_t t = r[i]; r[i] = r[j]; r[j] = t;
+		std::uint8_t t = r[i];
+		r[i] = r[j];
+		r[j] = t;
 	}
 	return r;
 }
@@ -119,7 +126,10 @@ inline Steps basePattern(Pattern algo, int S, int P, const Rank& rank) {
 	} else { // RANDOM, nested: the first P ranked steps among 0..S-1
 		int n = 0;
 		for (int k = 0; k < MAX_LEN && n < P; k++)
-			if (rank[k] < S) { out[rank[k]] = true; n++; }
+			if (rank[k] < S) {
+				out[rank[k]] = true;
+				n++;
+			}
 	}
 	return out;
 }
@@ -131,7 +141,11 @@ inline Steps pattern(Pattern algo, int S, int P, int phase, const Rank& rank) {
 }
 
 // Stride as it acts at length S: n = N mod S, and n = 0 plays the normal order like N = 1 (§3). For the tooltip.
-inline int effectiveStride(int stride, int S) { MOIRE_ASSERT(S >= 1); int n = stride % S; return n == 0 ? 1 : n; }
+inline int effectiveStride(int stride, int S) {
+	MOIRE_ASSERT(S >= 1);
+	int n = stride % S;
+	return n == 0 ? 1 : n;
+}
 
 // Stride with carry: cycle position k visits step (k·n + ⌊k·g/S⌋) mod S, n = N mod S, g = gcd(n, S).
 // std::gcd(0, S) = S, so n = 0 plays the normal order like N = 1.
@@ -143,15 +157,21 @@ inline int visit(int k, int stride, int S) {
 
 // ---- stepping and routing (§4–§6) ----
 
-enum class Route : std::uint8_t { ACCENT = 0, SPLIT = 1, SWAP = 2 }; // panel order, left to right (= ROUTE switch value)
+// panel order, left to right (= ROUTE switch value)
+enum class Route : std::uint8_t { ACCENT = 0, SPLIT = 1, SWAP = 2 };
 
 // 3-position switches (VCV): value 0 is the lever left, as listed in the right-click menu and on the panel.
 // PATTERN left to right: Burst, Euclid, Random. ROUTE left to right: Accent, Split (centre, default), Swap.
-inline int switchPos(float v) { return v >= 1.5f ? 2 : v >= 0.5f ? 1 : 0; } // rounds like std::round; NaN or below 0 -> 0
+// rounds like std::round; NaN or below 0 -> 0
+inline int switchPos(float v) { return v >= 1.5f ? 2 : v >= 0.5f ? 1 : 0; }
 inline Pattern patternFrom(float v) { return static_cast<Pattern>(switchPos(v)); }
 inline Route routeFrom(float v) { return static_cast<Route>(switchPos(v)); }
 
-inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<std::uint8_t>(i); return r; }
+inline Rank identityRank() {
+	Rank r;
+	for (int i = 0; i < MAX_LEN; i++) r[i] = static_cast<std::uint8_t>(i);
+	return r;
+}
 
 // Resolved parameters for one moment: knobs + CV already mapped. In VCV each poly channel has its own (PULSES CV,
 // PHASE CV and FLIP may differ), but the random ranking is the same for all channels (§2.1).
@@ -160,13 +180,16 @@ inline Rank identityRank() { Rank r; for (int i = 0; i < MAX_LEN; i++) r[i] = st
 struct Params {
 	Pattern pattern = Pattern::EUCLID;
 	int S = 16, P = 8, phase = 0, stride = 1;
-	bool swap = false; // pass/drop sense flipped: ROUTE = Swap xor FLIP jack high (§5.2)
+	bool swap = false;          // pass/drop sense flipped: ROUTE = Swap xor FLIP jack high (§5.2)
 	Rank rank = identityRank(); // the random ranking (§3); the module owns it and copies it in
 
-	bool valid() const { return S >= 1 && S <= MAX_LEN && P >= 0 && phase >= 0 && phase < S && stride >= 1 && stride <= MAX_LEN; }
+	bool valid() const {
+		return S >= 1 && S <= MAX_LEN && P >= 0 && phase >= 0 && phase < S && stride >= 1 && stride <= MAX_LEN;
+	}
 	// Must compare every field: Engine::settle() caches target() on it.
 	bool operator==(const Params& o) const {
-		return pattern == o.pattern && S == o.S && P == o.P && phase == o.phase && stride == o.stride && swap == o.swap && rank == o.rank;
+		return pattern == o.pattern && S == o.S && P == o.P && phase == o.phase && stride == o.stride &&
+			swap == o.swap && rank == o.rank;
 	}
 	bool operator!=(const Params& o) const { return !(*this == o); }
 };
@@ -174,7 +197,9 @@ struct Params {
 // FLIP high turns Split into Swap and back; in Accent it flips which subset A gets.
 inline bool swapFor(Route out, bool invJackHigh) { return (out == Route::SWAP) != invJackHigh; }
 
-struct Gates { bool a, b; };
+struct Gates {
+	bool a, b;
+};
 // Which outputs carry the GATE voltage. routeA = "this gate goes to A" (swap already applied).
 inline Gates outputs(bool routeA, Route out) {
 	return out == Route::ACCENT ? Gates{routeA, true} : Gates{routeA, !routeA};
@@ -184,17 +209,17 @@ inline Gates outputs(bool routeA, Route out) {
 inline constexpr float LATE_RESET = 0.002f; // seconds
 
 struct Engine {
-	int k = -1;              // cycle position; -1 = no step played yet
-	int step = -1;           // physical step played at k
-	bool resetArmed = true;  // power-on: first step event is cycle position 0 (§10)
-	bool gateHigh = false;   // a detected gate is held, so routing is latched (§5.1)
-	bool routeA = false;     // current routing; starts on B like the prototype
-	float sinceStep = 1e9f;  // seconds since the last step event, for late resets
+	int k = -1;             // cycle position; -1 = no step played yet
+	int step = -1;          // physical step played at k
+	bool resetArmed = true; // power-on: first step event is cycle position 0 (§10)
+	bool gateHigh = false;  // a detected gate is held, so routing is latched (§5.1)
+	bool routeA = false;    // current routing; starts on B like the prototype
+	float sinceStep = 1e9f; // seconds since the last step event, for late resets
 
 	// settle() runs every sample on every channel, so it keeps the last target() result and recomputes only when
 	// the parameters or the step change (C++ review L1).
 	Params cacheP;
-	int cacheStep = -2;      // -2: nothing cached
+	int cacheStep = -2; // -2: nothing cached
 	bool cacheA = false;
 
 	// Would a gate on the current step go to A? Reads only `p` and `step`: settle() caches the result on those two.
@@ -208,7 +233,9 @@ struct Engine {
 	}
 
 	// Call once per sample (or block) with the elapsed time.
-	void elapse(float dt) { if (sinceStep < 1e9f) sinceStep += dt; }
+	void elapse(float dt) {
+		if (sinceStep < 1e9f) sinceStep += dt;
+	}
 
 	// RST edge or button (§6.1). Normally arms, so the next step event is cycle position 0. A reset that arrives
 	// within LATE_RESET after a step event is applied to that step instead: it becomes position 0 now. A held gate
@@ -240,12 +267,19 @@ struct Engine {
 		gateHigh = true;
 	}
 
-	void gateFall(const Params& p) { gateHigh = false; routeA = target(p); }
+	void gateFall(const Params& p) {
+		gateHigh = false;
+		routeA = target(p);
+	}
 
 	// Parameters may have changed: apply at once unless a gate is held (§5.1). Safe to call every sample.
 	void settle(const Params& p) {
 		if (gateHigh) return;
-		if (step != cacheStep || p != cacheP) { cacheA = target(p); cacheStep = step; cacheP = p; }
+		if (step != cacheStep || p != cacheP) {
+			cacheA = target(p);
+			cacheStep = step;
+			cacheP = p;
+		}
 		routeA = cacheA;
 	}
 };
@@ -263,21 +297,29 @@ inline float stepLight(int i, const Steps& pat, const Params& p, const Engine& e
 struct ResetButton {
 	static constexpr float LONG_PRESS = 2.f; // seconds held -> Shift toggles (while still held)
 
-	bool down = false;    // button state last time
-	bool toggled = false; // this press has already toggled Shift, so its release does not reset
+	bool down = false;     // button state last time
+	bool toggled = false;  // this press has already toggled Shift, so its release does not reset
 	double holdTime = 0.0; // double: a float sum drifts about 0.6% short at 768 kHz (C++ review L5)
 
-	struct Event { bool reset = false, toggleShift = false; };
+	struct Event {
+		bool reset = false, toggleShift = false;
+	};
 
 	// Call every sample (or block). A press shorter than LONG_PRESS resets on release, whatever the Shift state.
 	Event process(float dt, bool buttonDown) {
 		Event e;
-		if (buttonDown && !down) { holdTime = 0.0; toggled = false; }  // press
-		else if (buttonDown) {                                         // still held
+		if (buttonDown && !down) { // press
+			holdTime = 0.0;
+			toggled = false;
+		} else if (buttonDown) { // still held
 			holdTime += dt;
-			if (!toggled && holdTime >= LONG_PRESS) { toggled = true; e.toggleShift = true; }
+			if (!toggled && holdTime >= LONG_PRESS) {
+				toggled = true;
+				e.toggleShift = true;
+			}
+		} else if (down && !toggled) { // release of a short press
+			e.reset = true;
 		}
-		else if (down && !toggled) e.reset = true;                     // release of a short press
 		down = buttonDown;
 		return e;
 	}
@@ -297,7 +339,9 @@ inline int polyChannels(std::initializer_list<int> counts) {
 }
 
 // Re-roll is shared: at most once per sample, when any channel reset with the option on in Random (§2.1, §6.1).
-inline bool rerollOnReset(bool anyReset, bool resetRerolls, Pattern p) { return anyReset && resetRerolls && p == Pattern::RANDOM; }
+inline bool rerollOnReset(bool anyReset, bool resetRerolls, Pattern p) {
+	return anyReset && resetRerolls && p == Pattern::RANDOM;
+}
 
 // One engine per channel. Channels at or past the count are kept at power-on state, so a channel that appears
 // starts with reset armed and no gate held.
@@ -311,7 +355,7 @@ struct Poly {
 	// steps with the same ranking. Fills reset[0..channels); returns whether any channel reset.
 	template <class Rng>
 	bool resets(bool* reset, const bool* edge, bool button, bool rerollRequested, bool resetRerolls, Pattern pat,
-	            Rank& rank, Rng&& rng) const {
+		Rank& rank, Rng&& rng) const {
 		bool any = false;
 		for (int c = 0; c < channels; c++) any |= reset[c] = edge[c] || button;
 		if (rerollRequested || rerollOnReset(any, resetRerolls, pat)) rank = newRank(rng);
@@ -333,7 +377,7 @@ struct Poly {
 struct DelayLine {
 	static constexpr int MAX = 1600; // 2 ms at 768 kHz = 1536 samples
 	std::array<float, MAX> buf{};
-	int n = 48, pos = 0;             // n = 0: no delay
+	int n = 48, pos = 0; // n = 0: no delay
 	// Delay in seconds (0 = off, at most 2 ms). Clears the line.
 	void setTime(float seconds, float sr) {
 		int m = seconds > 0.f ? static_cast<int>(std::round(seconds * sr)) : 0;
@@ -345,7 +389,10 @@ struct DelayLine {
 	void clear() { fill(0.f); }
 	// Every delayed sample becomes v. Used when clock mode starts, so the delayed copy doesn't replay an edge that
 	// was already seen undelayed.
-	void fill(float v) { buf.fill(v); pos = 0; }
+	void fill(float v) {
+		buf.fill(v);
+		pos = 0;
+	}
 	// Feed every sample, whatever the mode, so the line is never stale.
 	float process(float in) {
 		if (n == 0) return in;
@@ -368,9 +415,18 @@ struct Trigger {
 	State s = UNSET;
 	void reset() { s = UNSET; }
 	Event process(float in, float off, float on) {
-		if (s == LOW && in >= on) { s = HIGH; return RISE; }
-		if (s == HIGH && in <= off) { s = LOW; return FALL; }
-		if (s == UNSET) { if (in >= on) s = HIGH; else if (in <= off) s = LOW; }
+		if (s == LOW && in >= on) {
+			s = HIGH;
+			return RISE;
+		}
+		if (s == HIGH && in <= off) {
+			s = LOW;
+			return FALL;
+		}
+		if (s == UNSET) {
+			if (in >= on) s = HIGH;
+			else if (in <= off) s = LOW;
+		}
 		return NONE;
 	}
 	bool isHigh() const { return s == HIGH; }
@@ -422,8 +478,8 @@ struct Core {
 	std::array<DelayLine, MAX_CHANNELS> delay{};
 	std::array<Trigger, MAX_CHANNELS> gateT{}, clkT{}, rstT{}, flipT{};
 	bool wasClockMode = false;
-	bool started = false;   // false until the first sample after construction or reset()
-	int alignApplied = -1;  // the setting and rate the delay lines were last set for
+	bool started = false;  // false until the first sample after construction or reset()
+	int alignApplied = -1; // the setting and rate the delay lines were last set for
 	float alignRate = 0.f;
 
 	// Power-on state (Initialize), in place: Core is too big to build a temporary of. Keeps the ranking.
@@ -437,15 +493,20 @@ struct Core {
 
 	// A channel that drops out is cleared, so it comes back from power-on state (§2.1). Poly::resize clears its engine.
 	void clearChannel(int c) {
-		gateT[c].reset(); clkT[c].reset(); rstT[c].reset(); flipT[c].reset();
+		gateT[c].reset();
+		clkT[c].reset();
+		rstT[c].reset();
+		flipT[c].reset();
 		delay[c].clear();
 	}
 
 	// A channel that appears after the first sample may bring a gate that is already high: that counts as a rise
 	// (§2.1). An UNSET trigger would take it as the level at load and miss it, so start the new triggers low.
 	void triggersLow(int c) {
-		gateT[c].process(0.f, GATE_OFF, GATE_ON); clkT[c].process(0.f, GATE_OFF, GATE_ON);
-		rstT[c].process(0.f, CTL_OFF, CTL_ON); flipT[c].process(0.f, CTL_OFF, CTL_ON);
+		gateT[c].process(0.f, GATE_OFF, GATE_ON);
+		clkT[c].process(0.f, GATE_OFF, GATE_ON);
+		rstT[c].process(0.f, CTL_OFF, CTL_ON);
+		flipT[c].process(0.f, CTL_OFF, CTL_ON);
 	}
 
 	void applyAlign(int mode, float sampleRate) {
@@ -475,11 +536,12 @@ struct Core {
 		if (o.align != alignApplied || f.sampleRate != alignRate) applyAlign(o.align, f.sampleRate);
 
 		// Channel count: the widest input (§2.1). Channels that dropped out are cleared.
-		int C = polyChannels({f.gate.channels, f.clock.channels, f.reset.channels, f.flip.channels,
-		                      f.pulsesCv.channels, f.phaseCv.channels});
+		int C = polyChannels({f.gate.channels, f.clock.channels, f.reset.channels, f.flip.channels, f.pulsesCv.channels,
+			f.phaseCv.channels});
 		int prevC = poly.resize(C);
 		for (int c = C; c < prevC; c++) clearChannel(c);
-		if (started) for (int c = prevC; c < C; c++) triggersLow(c);
+		if (started)
+			for (int c = prevC; c < C; c++) triggersLow(c);
 		started = true;
 
 		// CLOCK alone is the gate stream (gate generator, §4.4): plain gate mode on the clock. Modes are shared.
@@ -516,10 +578,15 @@ struct Core {
 			bool stepped = false, lateReset = false;
 			if (reset[c]) lateReset = eng.reset(p);
 			bool clockRise = clkT[c].process(f.clock.at(c), GATE_OFF, GATE_ON) == Trigger::RISE;
-			if (clockRise && clockMode) { eng.stepEvent(p); stepped = true; }
+			if (clockRise && clockMode) {
+				eng.stepEvent(p);
+				stepped = true;
+			}
 			Trigger::Event ev = gateT[c].process(gate, GATE_OFF, GATE_ON);
-			if (ev == Trigger::RISE) { eng.gateRise(p, clockMode); stepped |= !clockMode; }
-			else if (ev == Trigger::FALL) eng.gateFall(p);
+			if (ev == Trigger::RISE) {
+				eng.gateRise(p, clockMode);
+				stepped |= !clockMode;
+			} else if (ev == Trigger::FALL) eng.gateFall(p);
 			eng.settle(p);
 
 			// Outputs copy the gate voltage exactly (§5): no clipping or rescaling.

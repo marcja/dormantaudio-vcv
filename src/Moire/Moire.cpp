@@ -11,7 +11,9 @@ namespace {
 // Tooltips show the effective values (knob + CV), published by the module (defined after Moire).
 // The right-click value box shows the knob's own count as a whole number (the knob itself stays continuous).
 struct CountQuantity : ParamQuantity {
-	std::string getDisplayValueString() override { return string::f("%d", static_cast<int>(std::round(getDisplayValue()))); }
+	std::string getDisplayValueString() override {
+		return string::f("%d", static_cast<int>(std::round(getDisplayValue())));
+	}
 };
 struct PulsesQuantity : CountQuantity {
 	std::string getString() override;
@@ -19,20 +21,35 @@ struct PulsesQuantity : CountQuantity {
 	float getDisplayValue() override;
 	void setDisplayValue(float v) override;
 };
-struct StepsQuantity : CountQuantity { std::string getString() override; };
-struct StrideQuantity : CountQuantity { std::string getString() override; };
+struct StepsQuantity : CountQuantity {
+	std::string getString() override;
+};
+struct StrideQuantity : CountQuantity {
+	std::string getString() override;
+};
 // Phase is stored as a fraction of a cycle (SPEC §3); the value box shows and takes it in steps at the current length.
 struct PhaseQuantity : ParamQuantity {
 	std::string getString() override;
 	float steps();
 	float getDisplayValue() override { return moire::phaseKnob(getValue()) * steps(); }
 	void setDisplayValue(float v) override;
-	std::string getDisplayValueString() override { return string::f("%d", static_cast<int>(std::floor(getDisplayValue() + 1e-4f))); }
+	std::string getDisplayValueString() override {
+		return string::f("%d", static_cast<int>(std::floor(getDisplayValue() + 1e-4f)));
+	}
 };
 
 struct Moire : Module {
 	// Ids are saved in patches: append only.
-	enum ParamId { PULSES_PARAM, STEPS_PARAM, PATTERN_PARAM, ROUTE_PARAM, RESET_PARAM, STRIDE_PARAM, PHASE_PARAM, PARAMS_LEN };
+	enum ParamId {
+		PULSES_PARAM,
+		STEPS_PARAM,
+		PATTERN_PARAM,
+		ROUTE_PARAM,
+		RESET_PARAM,
+		STRIDE_PARAM,
+		PHASE_PARAM,
+		PARAMS_LEN
+	};
 	enum InputId { GATE_INPUT, CLOCK_INPUT, RESET_INPUT, FLIP_INPUT, PULSES_INPUT, PHASE_INPUT, INPUTS_LEN };
 	enum OutputId { A_OUTPUT, B_OUTPUT, OUTPUTS_LEN };
 	enum LightId { ENUMS(STEP_LIGHT, moire::MAX_LEN), A_LIGHT, B_LIGHT, CYCLE_LIGHT, LIGHTS_LEN };
@@ -43,7 +60,7 @@ struct Moire : Module {
 	// Everything per sample is in the pure, tested engine (engine.hpp): one engine, alignment delay and set of
 	// triggers per poly channel, and the one shared random ranking (SPEC §2.1). This file copies voltages in and out.
 	moire::Core core;
-	moire::Frame frame;   // reused every sample: no per-sample construction of the 6 x 16 voltages
+	moire::Frame frame; // reused every sample: no per-sample construction of the 6 x 16 voltages
 	moire::Result result;
 
 	// Shift: PULSES and STEPS are swapped for the STRIDE and PHASE knobs (§6.3). Not saved: a patch always opens
@@ -54,8 +71,10 @@ struct Moire : Module {
 	std::atomic<bool> pulsesRelative{false}; // PULSES spans 0..Steps instead of 0..16 (§3)
 	std::atomic<bool> resetRerolls{false};   // in RANDOM, a reset also re-rolls the ranking (§6.1)
 	std::atomic<int> alignMode{1};           // clock/gate alignment: 0 off, 1 = 1 ms, 2 = 2 ms (§4.2)
-	std::atomic<moire::CvScale> plsScale{moire::CvScale::CONTINUOUS}; // PULSES CV: 10 V = full range, or 1 semitone per pulse (§7)
-	std::atomic<moire::CvScale> phsScale{moire::CvScale::CONTINUOUS}; // PHASE CV: 10 V = one rotation, or 1 semitone per step (§7)
+	// PULSES CV: 10 V = full range, or 1 semitone per pulse (§7)
+	std::atomic<moire::CvScale> plsScale{moire::CvScale::CONTINUOUS};
+	// PHASE CV: 10 V = one rotation, or 1 semitone per step (§7)
+	std::atomic<moire::CvScale> phsScale{moire::CvScale::CONTINUOUS};
 	// Requests from the UI thread, applied at the start of process()
 	std::atomic<bool> rerollRequest{false};
 	std::atomic<int> shiftRequest{-1}; // -1 none, 0 off, 1 on
@@ -66,9 +85,9 @@ struct Moire : Module {
 
 	// lights
 	dsp::ClockDivider lightDiv;
-	double time = 0.0;               // for blinking
-	float flashLeft = 0.f;           // cycle LED flash, seconds left
-	float peakA = 0.f, peakB = 0.f;  // |output| peak since the last light update
+	double time = 0.0;              // for blinking
+	float flashLeft = 0.f;          // cycle LED flash, seconds left
+	float peakA = 0.f, peakB = 0.f; // |output| peak since the last light update
 	float pillA = 0.f, pillB = 0.f;
 
 	Moire() {
@@ -85,7 +104,8 @@ struct Moire : Module {
 		configButton(RESET_PARAM, "Reset (hold 2 s: Shift on/off)");
 		// Polyphonic (SPEC §2.1): a mono cable applies to every channel, a poly cable channel by channel.
 		configInput(GATE_INPUT, "Gate (polyphonic)");
-		configInput(CLOCK_INPUT, "Clock (normalled to Gate; patched alone, its pulses are routed to A/B; mono: all channels, poly: per channel)");
+		configInput(CLOCK_INPUT,
+			"Clock (normalled to Gate; patched alone, its pulses are routed to A/B; mono: all channels, poly: per channel)");
 		configInput(RESET_INPUT, "Reset (mono: all channels, poly: per channel)");
 		configInput(FLIP_INPUT, "Flip (while high, A and B trade places; mono: all channels, poly: per channel)");
 		configInput(PULSES_INPUT, "Pulses CV (mono: all channels, poly: per channel)");
@@ -157,9 +177,13 @@ struct Moire : Module {
 		};
 		flag("pulsesRelative", pulsesRelative);
 		flag("resetRerolls", resetRerolls);
-		if (json_t* j = json_object_get(root, "align")) { json_int_t v = json_integer_value(j); alignMode = v < 0 ? 0 : v > 2 ? 2 : static_cast<int>(v); }
+		if (json_t* j = json_object_get(root, "align")) {
+			json_int_t v = json_integer_value(j);
+			alignMode = v < 0 ? 0 : v > 2 ? 2 : static_cast<int>(v);
+		}
 		auto scale = [&](const char* key, std::atomic<moire::CvScale>& out) {
-			if (json_t* j = json_object_get(root, key)) out = json_integer_value(j) == 1 ? moire::CvScale::STEPPED : moire::CvScale::CONTINUOUS;
+			if (json_t* j = json_object_get(root, key))
+				out = json_integer_value(j) == 1 ? moire::CvScale::STEPPED : moire::CvScale::CONTINUOUS;
 		};
 		scale("pulsesCv", plsScale);
 		scale("phaseCv", phsScale);
@@ -176,9 +200,12 @@ struct Moire : Module {
 		if (sr >= 0) shiftOn = sr == 1;
 
 		moire::Frame& f = frame;
-		readIn(f.gate, inputs[GATE_INPUT]); readIn(f.clock, inputs[CLOCK_INPUT]);
-		readIn(f.reset, inputs[RESET_INPUT]); readIn(f.flip, inputs[FLIP_INPUT]);
-		readIn(f.pulsesCv, inputs[PULSES_INPUT]); readIn(f.phaseCv, inputs[PHASE_INPUT]);
+		readIn(f.gate, inputs[GATE_INPUT]);
+		readIn(f.clock, inputs[CLOCK_INPUT]);
+		readIn(f.reset, inputs[RESET_INPUT]);
+		readIn(f.flip, inputs[FLIP_INPUT]);
+		readIn(f.pulsesCv, inputs[PULSES_INPUT]);
+		readIn(f.phaseCv, inputs[PHASE_INPUT]);
 		f.pulses = params[PULSES_PARAM].getValue();
 		f.steps = params[STEPS_PARAM].getValue();
 		f.stride = params[STRIDE_PARAM].getValue();
@@ -250,9 +277,7 @@ struct Moire : Module {
 
 		// Cycle LED: flash at position 0 > blink while Shift is on > dim while the button is held.
 		flashLeft = std::max(0.f, flashLeft - dt);
-		float c = flashLeft > 0.f ? 1.f
-		        : shiftOn ? (blink220 ? 0.8f : 0.f)
-		        : core.button.holding() ? 0.3f : 0.f;
+		float c = flashLeft > 0.f ? 1.f : shiftOn ? (blink220 ? 0.8f : 0.f) : core.button.holding() ? 0.3f : 0.f;
 		lights[CYCLE_LIGHT].setBrightness(c);
 	}
 };
@@ -263,7 +288,8 @@ const char* ch1Note(Moire* m) { return m->uiChannels.load(std::memory_order_rela
 std::string PulsesQuantity::getString() {
 	Moire* m = dynamic_cast<Moire*>(module);
 	if (!m) return ParamQuantity::getString();
-	return string::f("Pulses: %d of %d%s", m->uiP.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed), ch1Note(m));
+	return string::f("Pulses: %d of %d%s", m->uiP.load(std::memory_order_relaxed),
+		m->uiS.load(std::memory_order_relaxed), ch1Note(m));
 }
 
 // In relative mode the knob's count runs 0..Steps, so the value box shows and takes that count.
@@ -302,7 +328,8 @@ void PhaseQuantity::setDisplayValue(float v) {
 std::string PhaseQuantity::getString() {
 	Moire* m = dynamic_cast<Moire*>(module);
 	if (!m) return ParamQuantity::getString();
-	return string::f("Phase: %d of %d steps%s", m->uiPhase.load(std::memory_order_relaxed), m->uiS.load(std::memory_order_relaxed), ch1Note(m));
+	return string::f("Phase: %d of %d steps%s", m->uiPhase.load(std::memory_order_relaxed),
+		m->uiS.load(std::memory_order_relaxed), ch1Note(m));
 }
 
 std::shared_ptr<window::Svg> art(const char* name) {
@@ -392,7 +419,8 @@ struct PillLight : ModuleLightWidget {
 		float pad = box.size.y * 1.2f;
 		NVGcolor ic = color;
 		ic.a *= halo;
-		NVGpaint paint = nvgBoxGradient(args.vg, 0, 0, box.size.x, box.size.y, box.size.y / 2, pad, ic, nvgRGBA(0, 0, 0, 0));
+		NVGpaint paint =
+			nvgBoxGradient(args.vg, 0, 0, box.size.x, box.size.y, box.size.y / 2, pad, ic, nvgRGBA(0, 0, 0, 0));
 		nvgBeginPath(args.vg);
 		nvgRect(args.vg, -pad, -pad, box.size.x + 2 * pad, box.size.y + 2 * pad);
 		nvgFillPaint(args.vg, paint);
@@ -451,7 +479,8 @@ struct MoireWidget : ModuleWidget {
 		addParam(strideKnob);
 		addParam(phaseKnob);
 		// RESET: dark ring with a grey edge; its cap is the cycle LED
-		addParam(createLightParamCentered<MoireButton>(mm(BUTTON_X, BUTTON_Y), module, Moire::RESET_PARAM, Moire::CYCLE_LIGHT));
+		addParam(createLightParamCentered<MoireButton>(
+			mm(BUTTON_X, BUTTON_Y), module, Moire::RESET_PARAM, Moire::CYCLE_LIGHT));
 	}
 
 	// Shift on: the amber STRIDE and PHASE knobs replace PULSES and STEPS. Each knob always shows its own value.
@@ -466,23 +495,26 @@ struct MoireWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		Moire* m = getModule<Moire>();
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createBoolMenuItem("Shift (knobs show Stride and Phase)", "",
-			[=] { return m->shiftOn.load(); },
+		menu->addChild(createBoolMenuItem(
+			"Shift (knobs show Stride and Phase)", "", [=] { return m->shiftOn.load(); },
 			[=](bool on) { m->shiftRequest = on ? 1 : 0; }));
 		menu->addChild(createMenuItem("Re-roll random pattern", "", [=] { m->rerollRequest = true; }));
-		menu->addChild(createBoolMenuItem("Reset also re-rolls (Random)", "",
-			[=] { return m->resetRerolls.load(); },
+		menu->addChild(createBoolMenuItem(
+			"Reset also re-rolls (Random)", "", [=] { return m->resetRerolls.load(); },
 			[=](bool on) { m->resetRerolls = on; }));
-		menu->addChild(createIndexSubmenuItem("Pulses range", {"0–16 (absolute)", "0–Steps (relative)"},
-			[=] { return m->pulsesRelative ? 1 : 0; },
+		menu->addChild(createIndexSubmenuItem(
+			"Pulses range", {"0–16 (absolute)", "0–Steps (relative)"}, [=] { return m->pulsesRelative ? 1 : 0; },
 			[=](size_t i) { m->pulsesRelative = i == 1; }));
-		menu->addChild(createIndexSubmenuItem("Clock/gate alignment", {"Off", "1 ms", "2 ms (hardware)"},
+		menu->addChild(createIndexSubmenuItem(
+			"Clock/gate alignment", {"Off", "1 ms", "2 ms (hardware)"},
 			[=] { return static_cast<size_t>(m->alignMode.load()); },
 			[=](size_t i) { m->alignMode = static_cast<int>(i); }));
-		menu->addChild(createIndexSubmenuItem("Pulses CV", {"Continuous (10 V = full range)", "Stepped (1 semitone per pulse)"},
+		menu->addChild(createIndexSubmenuItem(
+			"Pulses CV", {"Continuous (10 V = full range)", "Stepped (1 semitone per pulse)"},
 			[=] { return static_cast<size_t>(m->plsScale.load()); },
 			[=](size_t i) { m->plsScale = i == 1 ? moire::CvScale::STEPPED : moire::CvScale::CONTINUOUS; }));
-		menu->addChild(createIndexSubmenuItem("Phase CV", {"Continuous (10 V = one rotation)", "Stepped (1 semitone per step)"},
+		menu->addChild(createIndexSubmenuItem(
+			"Phase CV", {"Continuous (10 V = one rotation)", "Stepped (1 semitone per step)"},
 			[=] { return static_cast<size_t>(m->phsScale.load()); },
 			[=](size_t i) { m->phsScale = i == 1 ? moire::CvScale::STEPPED : moire::CvScale::CONTINUOUS; }));
 	}
